@@ -23,7 +23,7 @@ export default function Settings() {
 
     useEffect(() => {
         let cancelled = false;
-        const load = async () => {
+        (async () => {
             try {
                 const [ab, rots, sets] = await Promise.all([
                     api.loadAbilities(), api.loadRotations(), api.loadSettings(),
@@ -33,21 +33,19 @@ export default function Settings() {
                 setRotations(rots || []);
                 setSettings(sets);
             } catch (err) {
-                console.error('[Settings] Failed to load data:', err);
+                console.error('[Settings] Failed to load:', err);
             }
-        };
-        load();
+        })();
         return () => { cancelled = true; };
     }, []);
 
-    // Listen for real-time changes from overlay/main process
     useEffect(() => {
         const cleanups = [
-            api.onRotationsChanged((data) => setRotations(data || [])),
-            api.onAbilitiesChanged((data) => setAbilities(data || {})),
-            api.onSettingsChanged((data) => setSettings(data)),
+            api.onRotationsChanged(data => setRotations(data || [])),
+            api.onAbilitiesChanged(data => setAbilities(data || {})),
+            api.onSettingsChanged(data => setSettings(data)),
         ];
-        return () => cleanups.forEach(fn => fn && fn());
+        return () => cleanups.forEach(fn => fn?.());
     }, []);
 
     const saveAbilitiesData = async (data) => {
@@ -88,7 +86,6 @@ export default function Settings() {
 
     return (
         <div className="settings-container">
-            {/* Header */}
             <div className="settings-header">
                 <div className="settings-title">
                     <span className="settings-icon">⚙</span>
@@ -97,7 +94,6 @@ export default function Settings() {
                 <button className="settings-close" onClick={() => api.closeSettings()}>✕</button>
             </div>
 
-            {/* Tabs */}
             <div className="settings-tabs">
                 {TABS.map(tab => (
                     <button
@@ -110,7 +106,6 @@ export default function Settings() {
                 ))}
             </div>
 
-            {/* Content */}
             <div className="settings-content">
                 {renderTab()}
             </div>

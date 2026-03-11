@@ -1,50 +1,16 @@
 import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import {
-    DndContext,
-    closestCenter,
-    KeyboardSensor,
-    PointerSensor,
-    useSensor,
-    useSensors,
-    DragOverlay,
-    rectIntersection
+    DndContext, KeyboardSensor, PointerSensor,
+    useSensor, useSensors, DragOverlay, rectIntersection,
 } from '@dnd-kit/core';
 import {
-    arrayMove,
-    SortableContext,
-    sortableKeyboardCoordinates,
-    horizontalListSortingStrategy,
-    useSortable
+    arrayMove, SortableContext, sortableKeyboardCoordinates,
+    horizontalListSortingStrategy, useSortable,
 } from '@dnd-kit/sortable';
 import { CSS } from '@dnd-kit/utilities';
+import { STYLE_COLORS, matchesTab } from '../../utils/abilities';
 
 const api = window.electronAPI;
-
-const STYLE_COLORS = {
-    necro: 'var(--necro)', melee: 'var(--melee)',
-    ranged: 'var(--ranged)', magic: 'var(--magic)',
-    util: 'var(--util)', defensives: 'var(--defensives, #64748b)'
-};
-
-// Normalize style/category string for comparison
-function normalizeStyle(str) {
-    if (!str) return '';
-    const s = str.toLowerCase()
-        .normalize('NFD').replace(/[\u0300-\u036f]/g, '') // remove accents
-        .trim();
-    // Map aliases
-    if (s === 'necromancy' || s === 'necro') return 'necro';
-    if (s === 'utilitarias' || s === 'util' || s === 'utility') return 'util';
-    if (s === 'defensivas' || s === 'defensives' || s === 'defence' || s === 'defense') return 'defensives';
-    return s;
-}
-
-function matchesTab(ab, tabName) {
-    const target = normalizeStyle(tabName);
-    const cat = normalizeStyle(ab.category);
-    const sty = normalizeStyle(ab.style);
-    return cat === target || sty === target;
-}
 
 export default function TabRotacao({ rotations, abilities, refreshRotations }) {
     const [selected, setSelected] = useState(null);
@@ -57,151 +23,116 @@ export default function TabRotacao({ rotations, abilities, refreshRotations }) {
     const [paletteStyle, setPaletteStyle] = useState('Necromancy');
     const [iconCache, setIconCache] = useState({});
 
-    // Drag & Drop States
-    const [activeDrag, setActiveDrag] = useState(null); // Para reordenar (dnd-kit)
-    const [manualDrag, setManualDrag] = useState(null); // Para paleta -> track { abId, x, y, icon, isMoving, startX, startY }
+    // Drag states
+    const [activeDrag, setActiveDrag] = useState(null);
+    const [manualDrag, setManualDrag] = useState(null);
     const [hoveredStepIdx, setHoveredStepIdx] = useState(null);
     const [isOverTrack, setIsOverTrack] = useState(false);
 
     const trackRef = useRef(null);
-
     const sensors = useSensors(
         useSensor(PointerSensor, { activationConstraint: { distance: 5 } }),
-        useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates })
+        useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates }),
     );
 
-    // Carregar cache de ícones
+    // Load icon cache
     useEffect(() => {
-        const loadIcons = async () => {
+        (async () => {
             const cache = {};
             for (const id of Object.keys(abilities)) {
                 cache[id] = await api.getIconPath(id);
             }
             setIconCache(cache);
-        };
-        loadIcons();
+        })();
     }, [abilities]);
 
-    // --- LOGICA DE DRAG MANUAL (Paleta para Track) ---
+    // ---- Manual drag (palette → track) ----
     const handlePointerDown = (abId, e) => {
-        // Travar ponteiro para permitir arraste suave
         e.currentTarget.setPointerCapture(e.pointerId);
         setManualDrag({
-            abId,
-            x: e.clientX,
-            y: e.clientY,
-            startX: e.clientX,
-            startY: e.clientY,
-            isMoving: false,
-            icon: iconCache[abId]
+            abId, x: e.clientX, y: e.clientY,
+            startX: e.clientX, startY: e.clientY,
+            isMoving: false, icon: iconCache[abId],
         });
     };
 
     const handlePointerMove = (e) => {
         if (!manualDrag) return;
-
         const dist = Math.sqrt(
-            Math.pow(e.clientX - manualDrag.startX, 2) +
-            Math.pow(e.clientY - manualDrag.startY, 2)
+            (e.clientX - manualDrag.startX) ** 2 + (e.clientY - manualDrag.startY) ** 2
         );
-
         const isMoving = manualDrag.isMoving || dist > 4;
-
         setManualDrag(prev => ({ ...prev, x: e.clientX, y: e.clientY, isMoving }));
 
         if (isMoving) {
-            // Detecção de colisão manual
-            const element = document.elementFromPoint(e.clientX, e.clientY);
-
-            // 1. Detectar se está sobre um step específico (para merge)
-            const stepEl = element?.closest('[data-step-idx]');
+            const el = document.elementFromPoint(e.clientX, e.clientY);
+            const stepEl = el?.closest('[data-step-idx]');
             if (stepEl) {
                 setHoveredStepIdx(parseInt(stepEl.getAttribute('data-step-idx')));
                 setIsOverTrack(false);
             } else {
                 setHoveredStepIdx(null);
-                // 2. Detectar se está na área da track (para add)
-                const trackEl = element?.closest('[data-droppable="true"]');
-                setIsOverTrack(!!trackEl);
+                setIsOverTrack(!!el?.closest('[data-droppable="true"]'));
             }
         }
     };
 
     const handlePointerUp = (e) => {
         if (!manualDrag) return;
-
         const { abId, isMoving } = manualDrag;
-        const finalX = e.clientX;
-        const finalY = e.clientY;
-
-        // Resetar estados de drag
         setManualDrag(null);
         setHoveredStepIdx(null);
         setIsOverTrack(false);
 
-        // Se não moveu, é apenas um clique (adicionar direto)
-        if (!isMoving) {
-            addStep(abId);
-            return;
-        }
+        if (!isMoving) { addStep(abId); return; }
 
-        // Se moveu, ver onde soltou
-        const element = document.elementFromPoint(finalX, finalY);
-        const stepEl = element?.closest('[data-step-idx]');
-
+        const el = document.elementFromPoint(e.clientX, e.clientY);
+        const stepEl = el?.closest('[data-step-idx]');
         if (stepEl) {
             mergeStep(parseInt(stepEl.getAttribute('data-step-idx')), abId);
-        } else {
-            const trackEl = element?.closest('[data-droppable="true"]');
-            if (trackEl) addStep(abId);
+        } else if (el?.closest('[data-droppable="true"]')) {
+            addStep(abId);
         }
     };
 
-    // --- OPERAÇÕES NA ROTAÇÃO ---
+    // ---- Rotation operations ----
     const addStep = (abilityId) => {
-        setPhases(current => {
-            const updated = [...current];
-            if (!updated[activePhase]) return current;
-            const newSteps = [...updated[activePhase].steps, {
-                skills: [{ id: abilityId }],
-                note: '',
-                passive: false,
-            }];
-            updated[activePhase] = { ...updated[activePhase], steps: newSteps };
+        setPhases(curr => {
+            const updated = [...curr];
+            if (!updated[activePhase]) return curr;
+            updated[activePhase] = {
+                ...updated[activePhase],
+                steps: [...updated[activePhase].steps, { skills: [{ id: abilityId }], note: '', passive: false }],
+            };
             return updated;
         });
     };
 
     const mergeStep = (idx, abId) => {
-        setPhases(current => {
-            const updated = [...current];
-            if (!updated[activePhase]) return current;
-
+        setPhases(curr => {
+            const updated = [...curr];
+            if (!updated[activePhase]) return curr;
             const steps = [...updated[activePhase].steps];
-            const targetStep = { ...steps[idx] };
-
-            // Apenas se a skill ainda não estiver lá
-            if (!targetStep.skills.find(s => s.id === abId)) {
-                targetStep.skills = [...targetStep.skills, { id: abId }];
-                steps[idx] = targetStep;
-                updated[activePhase] = { ...updated[activePhase], steps };
-                return updated;
-            }
-            return current;
-        });
-    };
-
-    const removeStep = (stepIndex) => {
-        setPhases(current => {
-            const updated = [...current];
-            const steps = [...updated[activePhase].steps];
-            steps.splice(stepIndex, 1);
+            const target = { ...steps[idx] };
+            if (target.skills.find(s => s.id === abId)) return curr;
+            target.skills = [...target.skills, { id: abId }];
+            steps[idx] = target;
             updated[activePhase] = { ...updated[activePhase], steps };
             return updated;
         });
     };
 
-    // --- PERSISTÊNCIA E GESTÃO ---
+    const removeStep = (idx) => {
+        setPhases(curr => {
+            const updated = [...curr];
+            const steps = [...updated[activePhase].steps];
+            steps.splice(idx, 1);
+            updated[activePhase] = { ...updated[activePhase], steps };
+            return updated;
+        });
+    };
+
+    // ---- Persistence ----
     const selectRotation = useCallback((rot) => {
         setSelected(rot);
         setEditName(rot.name || '');
@@ -213,14 +144,8 @@ export default function TabRotacao({ rotations, abilities, refreshRotations }) {
     const saveRotation = useCallback(async () => {
         if (!selected) return;
         setSaveStatus('⏳ Salvando...');
-        const data = {
-            ...selected,
-            name: editName,
-            style: editStyle,
-            phases,
-        };
         const id = selected.id || editName.toLowerCase().replace(/[^a-z0-9]/g, '-');
-        await api.saveRotation(id, data);
+        await api.saveRotation(id, { ...selected, name: editName, style: editStyle, phases });
         await refreshRotations();
         setSaveStatus('💾 Salvo');
         setTimeout(() => setSaveStatus(''), 2000);
@@ -228,10 +153,7 @@ export default function TabRotacao({ rotations, abilities, refreshRotations }) {
 
     const createRotation = async () => {
         const id = `rot-${Date.now()}`;
-        const newRot = {
-            id, name: 'Nova Rotação', style: 'necro',
-            phases: [{ id: 'p1', name: 'P1', steps: [] }],
-        };
+        const newRot = { id, name: 'Nova Rotação', style: 'necro', phases: [{ id: 'p1', name: 'P1', steps: [] }] };
         await api.saveRotation(id, newRot);
         await refreshRotations();
         selectRotation(newRot);
@@ -247,73 +169,64 @@ export default function TabRotacao({ rotations, abilities, refreshRotations }) {
 
     const duplicateRotation = async (rot) => {
         const id = `${rot.id}-copy-${Date.now()}`;
-        const copy = { ...rot, id, name: `${rot.name} (cópia)` };
-        await api.saveRotation(id, copy);
+        await api.saveRotation(id, { ...rot, id, name: `${rot.name} (cópia)` });
         await refreshRotations();
     };
 
-    // --- REORDENAÇÃO (DND-KIT) ---
-    const handleDragStart = (event) => setActiveDrag(event.active);
-    const handleDragEnd = (event) => {
-        const { active, over } = event;
+    // ---- DnD-kit reorder ----
+    const handleDragStart = (e) => setActiveDrag(e.active);
+    const handleDragEnd = (e) => {
+        const { active, over } = e;
         setActiveDrag(null);
         if (!over || active.id === over.id) return;
-
-        setPhases(current => {
-            const updated = [...current];
+        setPhases(curr => {
+            const updated = [...curr];
             const steps = [...updated[activePhase].steps];
-            const oldIndex = steps.findIndex((_, i) => `step-${i}` === active.id);
-            const newIndex = steps.findIndex((_, i) => `step-${i}` === over.id);
-
-            if (oldIndex !== -1 && newIndex !== -1) {
-                updated[activePhase].steps = arrayMove(steps, oldIndex, newIndex);
-                return updated;
+            const oldIdx = steps.findIndex((_, i) => `step-${i}` === active.id);
+            const newIdx = steps.findIndex((_, i) => `step-${i}` === over.id);
+            if (oldIdx !== -1 && newIdx !== -1) {
+                updated[activePhase] = { ...updated[activePhase], steps: arrayMove(steps, oldIdx, newIdx) };
             }
-            return current;
+            return updated;
         });
     };
 
-    // --- FASES ---
+    // ---- Phases ----
     const addPhase = () => {
-        const id = `p${Date.now()}`;
-        setPhases([...phases, { id, name: `P${phases.length + 1}`, steps: [] }]);
+        setPhases([...phases, { id: `p${Date.now()}`, name: `P${phases.length + 1}`, steps: [] }]);
     };
 
-    const deletePhase = (index) => {
+    const deletePhase = (idx) => {
         if (phases.length <= 1) return;
         if (!confirm('Excluir esta fase?')) return;
-        const updated = phases.filter((_, i) => i !== index);
-        setPhases(updated);
-        setActivePhase(Math.max(0, index - 1));
+        setPhases(phases.filter((_, i) => i !== idx));
+        setActivePhase(Math.max(0, idx - 1));
     };
 
-    const updatePhaseName = (index, name) => {
+    const updatePhaseName = (idx, name) => {
         const updated = [...phases];
-        updated[index].name = name;
+        updated[idx] = { ...updated[idx], name };
         setPhases(updated);
     };
 
     const getAbility = (skillRef) => {
         const ab = abilities[skillRef?.id];
         if (!ab) return { name: '?', style: 'util' };
-
-        // Ensure consistent structure for keybinds
-        const key = ab.key?.base || ab.keybind || '';
-        return { ...ab, keyDisplay: key };
+        return { ...ab, keyDisplay: ab.key?.base || ab.keybind || '' };
     };
 
     const currentPhaseSteps = phases[activePhase]?.steps || [];
 
     return (
         <div className="tab-rotacao">
-            {/* Camada de Ghost (Manual Drag) */}
-            {manualDrag && manualDrag.isMoving && (
+            {/* Ghost */}
+            {manualDrag?.isMoving && (
                 <div className="manual-drag-ghost" style={{ left: manualDrag.x, top: manualDrag.y }}>
                     {manualDrag.icon ? <img src={manualDrag.icon} /> : <div className="palette-item-placeholder">?</div>}
                 </div>
             )}
 
-            {/* Sidebar de Rotações */}
+            {/* Sidebar */}
             <div className="rot-sidebar">
                 <div className="rot-sidebar-header">
                     <span className="section-label">Rotações</span>
@@ -325,7 +238,7 @@ export default function TabRotacao({ rotations, abilities, refreshRotations }) {
                             key={rot.id}
                             className={`rot-card ${selected?.id === rot.id ? 'active' : ''}`}
                             onClick={() => selectRotation(rot)}
-                            onContextMenu={(e) => {
+                            onContextMenu={e => {
                                 e.preventDefault();
                                 setContextMenu({ x: e.clientX, y: e.clientY, rotation: rot });
                             }}
@@ -340,7 +253,7 @@ export default function TabRotacao({ rotations, abilities, refreshRotations }) {
                 </div>
             </div>
 
-            {/* Editor de Rotação */}
+            {/* Editor */}
             <div className="rot-editor">
                 {!selected ? (
                     <div className="rot-empty">Selecione uma rotação para editar</div>
@@ -357,13 +270,19 @@ export default function TabRotacao({ rotations, abilities, refreshRotations }) {
                             </select>
                             <span className="save-indicator">{saveStatus}</span>
                             <button className="btn-small btn-gold" onClick={saveRotation}>💾 Salvar</button>
-                            <button className="btn-small btn-success" onClick={saveRotation}>▶ Usar no Overlay</button>
+                            <button className="btn-small btn-success" onClick={async () => {
+                                await saveRotation();
+                                const id = selected.id || editName.toLowerCase().replace(/[^a-z0-9]/g, '-');
+                                api.useRotationInOverlay(id);
+                                setSaveStatus('✅ Ativo no Overlay');
+                                setTimeout(() => setSaveStatus(''), 2000);
+                            }}>▶ Usar no Overlay</button>
                         </div>
 
                         <div className="phase-tabs">
-                            {phases.map((phase, i) => (
-                                <div key={phase.id} className={`phase-tab-wrapper ${i === activePhase ? 'active' : ''}`}>
-                                    <input className="phase-tab-input" value={phase.name} onChange={e => updatePhaseName(i, e.target.value)} onClick={() => setActivePhase(i)} />
+                            {phases.map((ph, i) => (
+                                <div key={ph.id} className={`phase-tab-wrapper ${i === activePhase ? 'active' : ''}`}>
+                                    <input className="phase-tab-input" value={ph.name} onChange={e => updatePhaseName(i, e.target.value)} onClick={() => setActivePhase(i)} />
                                     {phases.length > 1 && <button className="phase-del-btn" onClick={() => deletePhase(i)}>×</button>}
                                 </div>
                             ))}
@@ -376,9 +295,7 @@ export default function TabRotacao({ rotations, abilities, refreshRotations }) {
                                     {currentPhaseSteps.map((step, idx) => (
                                         <SortableStep
                                             key={`step-${idx}-${step.skills.map(s => s.id).join('-')}`}
-                                            id={`step-${idx}`}
-                                            step={step}
-                                            idx={idx}
+                                            id={`step-${idx}`} step={step} idx={idx}
                                             abilities={step.skills.map(s => getAbility(s))}
                                             icons={step.skills.map(s => iconCache[s.id])}
                                             onRemove={() => removeStep(idx)}
@@ -403,10 +320,8 @@ export default function TabRotacao({ rotations, abilities, refreshRotations }) {
                             <div className="ab-palette-grid">
                                 {Object.values(abilities).filter(ab => matchesTab(ab, paletteStyle)).map(ab => (
                                     <div
-                                        key={ab.id}
-                                        className="palette-item"
-                                        title={ab.name}
-                                        onPointerDown={(e) => handlePointerDown(ab.id, e)}
+                                        key={ab.id} className="palette-item" title={ab.name}
+                                        onPointerDown={e => handlePointerDown(ab.id, e)}
                                         onPointerMove={handlePointerMove}
                                         onPointerUp={handlePointerUp}
                                         style={{ touchAction: 'none' }}
@@ -414,7 +329,7 @@ export default function TabRotacao({ rotations, abilities, refreshRotations }) {
                                         {iconCache[ab.id] ? (
                                             <img src={iconCache[ab.id]} className="palette-item-img" draggable="false" style={{ pointerEvents: 'none' }} />
                                         ) : (
-                                            <div className="palette-item-placeholder" style={{ color: STYLE_COLORS[ab.style] || 'var(--util)', pointerEvents: 'none' }}>{ab.name[0]}</div>
+                                            <div className="palette-item-placeholder" style={{ color: STYLE_COLORS[ab.style] || 'var(--util)', pointerEvents: 'none' }}>{ab.name?.[0]}</div>
                                         )}
                                         {(ab.key?.base || ab.keybind) && (
                                             <div className="palette-item-bind">{(ab.key?.base || ab.keybind).toUpperCase()}</div>
@@ -455,15 +370,11 @@ function SortableStep({ id, step, idx, abilities, icons, onRemove, isHovered, pr
 
     return (
         <div
-            ref={setNodeRef}
-            style={style}
+            ref={setNodeRef} style={style}
             className={`step-card style-${primaryStyle} ${isCombined ? 'is-combined' : ''} ${isHovered ? 'drop-target' : ''}`}
-            data-step-idx={idx}
-            {...attributes}
-            {...listeners}
+            data-step-idx={idx} {...attributes} {...listeners}
         >
             {isHovered && <div className="drop-indicator-text">Solte para Combinar</div>}
-
             <div className="step-skill-container" style={{ pointerEvents: 'none' }}>
                 {abilities.map((ability, i) => (
                     <div className="step-skill-mini" key={i}>
@@ -471,7 +382,7 @@ function SortableStep({ id, step, idx, abilities, icons, onRemove, isHovered, pr
                             <img src={icons[i]} className="step-img" draggable="false" />
                         ) : (
                             <div className="step-placeholder" style={{ background: `var(--${ability.style}-dim)`, color: `var(--${ability.style})` }}>
-                                {ability.name[0]}
+                                {ability.name?.[0]}
                             </div>
                         )}
                         {ability.keyDisplay && <div className="step-card-bind">{ability.keyDisplay.toUpperCase()}</div>}
@@ -479,14 +390,8 @@ function SortableStep({ id, step, idx, abilities, icons, onRemove, isHovered, pr
                 ))}
                 {isCombined && <div className="step-group-badge">⚡ MESMO TICK</div>}
             </div>
-
             <div className="step-card-num" style={{ pointerEvents: 'none' }}>{idx + 1}</div>
-            <button
-                className="step-card-del"
-                onMouseDown={(e) => { e.stopPropagation(); onRemove(); }}
-            >
-                ×
-            </button>
+            <button className="step-card-del" onMouseDown={e => { e.stopPropagation(); onRemove(); }}>×</button>
         </div>
     );
 }

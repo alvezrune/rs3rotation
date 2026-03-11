@@ -1,31 +1,14 @@
 /**
- * KeybindManager — Gerencia registros de teclas via uiohook-napi
+ * KeybindManager — Manages keybind registration and conflict detection for uiohook-napi
  */
 class KeybindManager {
     constructor() {
         this.registeredKeys = new Map(); // combo string -> abilityId
         this.isTracking = false;
-        this._onKeyCallback = null;
     }
 
     /**
-     * Carrega keybinds a partir do mapa de abilities
-     * @param {Object} abilities - { id: { key: { base, modifiers }, ... } }
-     */
-    loadFromAbilities(abilities) {
-        this.registeredKeys.clear();
-        for (const [id, ab] of Object.entries(abilities)) {
-            if (ab.key && ab.key.base) {
-                const combo = this.serializeCombo(ab.key);
-                if (combo) {
-                    this.registeredKeys.set(combo, id);
-                }
-            }
-        }
-    }
-
-    /**
-     * Registra keybinds para a rotação ativa
+     * Registers keybinds for the active rotation
      * @param {Object} keyMap - { [abilityId]: { base, modifiers } }
      */
     registerRotationKeys(keyMap) {
@@ -40,18 +23,18 @@ class KeybindManager {
     }
 
     /**
-     * Atualiza keybind de uma ability específica
+     * Updates keybind for a specific ability
      */
     updateAbility(abilityId, newCombo) {
-        // Remover binding antigo
+        // Remove old binding
         for (const [combo, id] of this.registeredKeys.entries()) {
             if (id === abilityId) {
                 this.registeredKeys.delete(combo);
                 break;
             }
         }
-        // Adicionar novo
-        if (newCombo && newCombo.base) {
+        // Add new binding
+        if (newCombo?.base) {
             const comboStr = this.serializeCombo(newCombo);
             if (comboStr) {
                 this.registeredKeys.set(comboStr, abilityId);
@@ -59,57 +42,46 @@ class KeybindManager {
         }
     }
 
-    /** Remove todos os registros */
+    /** Remove all registered keybinds */
     unregisterAll() {
         this.registeredKeys.clear();
         this.isTracking = false;
     }
 
     /**
-     * Detecta conflitos com uma combo
-     * @returns {string|null} ID da ability em conflito, ou null
+     * Checks for conflicts with a given combo
+     * @returns {string|null} Conflicting ability ID, or null
      */
     getConflicts(combo, excludeId = null) {
         const comboStr = typeof combo === 'string' ? combo : this.serializeCombo(combo);
         const existing = this.registeredKeys.get(comboStr);
-        if (existing && existing !== excludeId) {
-            return existing;
-        }
+        if (existing && existing !== excludeId) return existing;
         return null;
     }
 
-    /**
-     * Verifica se uma combo está registrada
-     */
+    /** Check if a combo string is registered */
     isRegistered(comboStr) {
         return this.registeredKeys.has(comboStr);
     }
 
     /**
-     * Retorna o combo set para verificação em keydown
-     */
-    getRegisteredCombos() {
-        return new Set(this.registeredKeys.keys());
-    }
-
-    /**
-     * Serializa objeto de key para string consistente
-     * Formato: ctrl+shift+alt+meta+base
+     * Serializes a key object to a consistent combo string
+     * Format: ctrl+shift+alt+meta+base
      */
     serializeCombo(keyObj) {
-        if (!keyObj || !keyObj.base) return '';
+        if (!keyObj?.base) return '';
         const mods = (keyObj.modifiers || []).map(m => m.toLowerCase());
-        const res = [];
-        if (mods.includes('ctrl') || mods.includes('control')) res.push('ctrl');
-        if (mods.includes('shift')) res.push('shift');
-        if (mods.includes('alt')) res.push('alt');
-        if (mods.includes('meta') || mods.includes('win') || mods.includes('cmd')) res.push('meta');
-        res.push(keyObj.base.toLowerCase());
-        return res.join('+');
+        const parts = [];
+        if (mods.includes('ctrl') || mods.includes('control')) parts.push('ctrl');
+        if (mods.includes('shift')) parts.push('shift');
+        if (mods.includes('alt')) parts.push('alt');
+        if (mods.includes('meta') || mods.includes('win') || mods.includes('cmd')) parts.push('meta');
+        parts.push(keyObj.base.toLowerCase());
+        return parts.join('+');
     }
 
     /**
-     * Parseia combo string para objeto
+     * Parses a combo string into a key object
      */
     parseCombo(comboStr) {
         if (!comboStr) return { base: '', modifiers: [] };

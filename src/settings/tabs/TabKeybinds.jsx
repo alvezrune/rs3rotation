@@ -6,20 +6,17 @@ const api = window.electronAPI;
 export default function TabKeybinds({ abilities, rotations, saveAbilities }) {
     const [iconCache, setIconCache] = useState({});
 
-    // Carregar ícones
     useEffect(() => {
-        const loadIcons = async () => {
+        (async () => {
             const cache = {};
             for (const id of Object.keys(abilities)) {
                 const url = await api.getIconPath(id);
                 if (url) cache[id] = url;
             }
             setIconCache(cache);
-        };
-        loadIcons();
+        })();
     }, [abilities]);
 
-    // Filtrar apenas abilities com keybind mapeada
     const mappedAbilities = useMemo(() => {
         return Object.values(abilities)
             .filter(ab => ab.key?.base)
@@ -27,8 +24,7 @@ export default function TabKeybinds({ abilities, rotations, saveAbilities }) {
     }, [abilities]);
 
     const updateKey = (id, key) => {
-        const updated = { ...abilities, [id]: { ...abilities[id], key } };
-        saveAbilities(updated);
+        saveAbilities({ ...abilities, [id]: { ...abilities[id], key } });
     };
 
     const groupedByCategory = useMemo(() => {
@@ -59,27 +55,18 @@ export default function TabKeybinds({ abilities, rotations, saveAbilities }) {
                         <div className="kb-group-title">{cat}</div>
                         {abs.map(ab => (
                             <div key={ab.id} className="kb-row">
-                                {/* Ícone */}
                                 <div className="kb-icon">
                                     {iconCache[ab.id] ? (
                                         <img src={iconCache[ab.id]} alt={ab.name} className="kb-icon-img" />
                                     ) : (
                                         <div className="kb-icon-placeholder" style={{ background: `var(--${ab.style}-dim)` }}>
-                                            <span style={{ color: `var(--${ab.style})` }}>
-                                                {ab.name?.substring(0, 2).toUpperCase()}
-                                            </span>
+                                            <span style={{ color: `var(--${ab.style})` }}>{ab.name?.substring(0, 2).toUpperCase()}</span>
                                         </div>
                                     )}
                                 </div>
-                                {/* Nome */}
                                 <span className="kb-name">{ab.name}</span>
-                                {/* Keybind */}
                                 <div className="kb-bind">
-                                    <KeyRecorder
-                                        value={ab.key}
-                                        onChange={(key) => updateKey(ab.id, key)}
-                                        compact
-                                    />
+                                    <KeyRecorder value={ab.key} onChange={key => updateKey(ab.id, key)} compact />
                                 </div>
                             </div>
                         ))}

@@ -119,8 +119,8 @@
     "darkness": {
         "id": "darkness",
         "name": "Darkness",
-        "style": "necro",
-        "category": "Necromancy",
+        "style": "util",
+        "category": "Utilitárias",
         "defaultKey": "",
         "isPassive": false,
         "cooldown": 0
@@ -1298,8 +1298,8 @@
     "sacrifice": {
         "id": "sacrifice",
         "name": "Sacrifice",
-        "style": "defensives",
-        "category": "Defensivas",
+        "style": "util",
+        "category": "Utilitárias",
         "defaultKey": "",
         "isPassive": false,
         "cooldown": 0
@@ -1307,8 +1307,143 @@
     "transfigure": {
         "id": "transfigure",
         "name": "Transfigure",
+        "style": "util",
+        "category": "Utilitárias",
+        "defaultKey": "",
+        "isPassive": false,
+        "cooldown": 0
+    },
+    "aggression": {
+        "id": "aggression",
+        "name": "Aggression",
         "style": "defensives",
         "category": "Defensivas",
+        "defaultKey": "",
+        "isPassive": false,
+        "cooldown": 0
+    },
+    "cease": {
+        "id": "cease",
+        "name": "Cease",
+        "style": "defensives",
+        "category": "Defensivas",
+        "defaultKey": "",
+        "isPassive": false,
+        "cooldown": 0
+    },
+    "ingenuityofthehumans": {
+        "id": "ingenuityofthehumans",
+        "name": "Ingenuity of the Humans",
+        "style": "util",
+        "category": "Utilitárias",
+        "defaultKey": "",
+        "isPassive": false,
+        "cooldown": 0
+    },
+    "essenceoffinality": {
+        "id": "essenceoffinality",
+        "name": "Essence of Finality",
+        "style": "util",
+        "category": "Utilitárias",
+        "defaultKey": "",
+        "isPassive": false,
+        "cooldown": 0
+    },
+    "weaponspecialattack": {
+        "id": "weaponspecialattack",
+        "name": "Weapon Special Attack",
+        "style": "util",
+        "category": "Utilitárias",
+        "defaultKey": "",
+        "isPassive": false,
+        "cooldown": 0
+    },
+    "stormshards": {
+        "id": "stormshards",
+        "name": "Storm Shards",
+        "style": "util",
+        "category": "Utilitárias",
+        "defaultKey": "",
+        "isPassive": false,
+        "cooldown": 0
+    },
+    "shatter": {
+        "id": "shatter",
+        "name": "Shatter",
+        "style": "util",
+        "category": "Utilitárias",
+        "defaultKey": "",
+        "isPassive": false,
+        "cooldown": 0
+    },
+    "reprisal": {
+        "id": "reprisal",
+        "name": "Reprisal",
+        "style": "util",
+        "category": "Utilitárias",
+        "defaultKey": "",
+        "isPassive": false,
+        "cooldown": 0
+    },
+    "onslaught": {
+        "id": "onslaught",
+        "name": "Onslaught",
+        "style": "util",
+        "category": "Utilitárias",
+        "defaultKey": "",
+        "isPassive": false,
+        "cooldown": 0
+    },
+    "guthixsblessing": {
+        "id": "guthixsblessing",
+        "name": "Guthix's Blessing",
+        "style": "util",
+        "category": "Utilitárias",
+        "defaultKey": "",
+        "isPassive": false,
+        "cooldown": 0
+    },
+    "iceasylum": {
+        "id": "iceasylum",
+        "name": "Ice Asylum",
+        "style": "util",
+        "category": "Utilitárias",
+        "defaultKey": "",
+        "isPassive": false,
+        "cooldown": 0
+    },
+    "tuskaswrath": {
+        "id": "tuskaswrath",
+        "name": "Tuska's Wrath",
+        "style": "util",
+        "category": "Utilitárias",
+        "defaultKey": "",
+        "isPassive": false,
+        "cooldown": 0
+    },
+    "demonslayer": {
+        "id": "demonslayer",
+        "name": "Demon Slayer",
+        "style": "util",
+        "category": "Utilitárias",
+        "defaultKey": "",
+        "isPassive": false,
+        "cooldown": 0
+    },
+    "dragonslayer": {
+        "id": "dragonslayer",
+        "name": "Dragon Slayer",
+        "style": "util",
+        "category": "Utilitárias",
+        "defaultKey": "",
+        "isPassive": false,
+        "cooldown": 0
+    },
+    "undeadslayer": {
+        "id": "undeadslayer",
+        "name": "Undead Slayer",
+        "style": "util",
+        "category": "Utilitárias",
         "defaultKey": "",
         "isPassive": false,
         "cooldown": 0

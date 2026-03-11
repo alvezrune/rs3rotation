@@ -1,6 +1,6 @@
 /* ========== OVERLAY WINDOW STYLES ========== */
 
-/* Container principal — FUNDO SÓLIDO para não ficar transparente */
+/* Container principal */
 .overlay-container {
     width: 100%;
     height: 100%;
@@ -22,7 +22,6 @@
     align-items: center;
     justify-content: space-between;
     padding: 0 8px;
-    -webkit-app-region: drag;
     flex-shrink: 0;
     border-bottom: 1px solid var(--border-gold);
 }
@@ -31,11 +30,22 @@
     display: flex;
     align-items: center;
     gap: 5px;
+    -webkit-app-region: drag;
+    cursor: grab;
+    padding: 2px 6px;
+    border-radius: 4px;
+    transition: background 150ms ease;
 }
 
-.titlebar-icon {
-    font-size: 11px;
+.titlebar-left:hover {
+    background: rgba(200, 168, 75, 0.12);
 }
+
+.titlebar-left:active {
+    cursor: grabbing;
+}
+
+.titlebar-icon { font-size: 11px; }
 
 .titlebar-brand {
     font-family: var(--font-title);
@@ -48,8 +58,6 @@
 .titlebar-center {
     flex: 1;
     text-align: center;
-    cursor: pointer;
-    -webkit-app-region: no-drag;
     padding: 0 10px;
 }
 
@@ -75,7 +83,6 @@
 .titlebar-controls {
     display: flex;
     gap: 3px;
-    -webkit-app-region: no-drag;
 }
 
 .tb-btn {
@@ -104,7 +111,7 @@
     border-color: var(--error);
 }
 
-/* ---- DROPDOWN DE ROTAÇÕES (Título) ---- */
+/* ---- DROPDOWN DE ROTAÇÕES ---- */
 .rotation-dropdown-overlay {
     position: absolute;
     top: 26px;
@@ -133,15 +140,8 @@
 }
 
 @keyframes dropdown-slide {
-    from {
-        opacity: 0;
-        transform: translateY(-10px);
-    }
-
-    to {
-        opacity: 1;
-        transform: translateY(0);
-    }
+    from { opacity: 0; transform: translateY(-10px); }
+    to   { opacity: 1; transform: translateY(0); }
 }
 
 .dropdown-header {
@@ -183,9 +183,7 @@
     transition: background 150ms ease;
 }
 
-.dropdown-item:hover {
-    background: var(--bg-hover);
-}
+.dropdown-item:hover { background: var(--bg-hover); }
 
 .dropdown-item.active {
     background: var(--bg-elevated);
@@ -264,6 +262,7 @@
     letter-spacing: 1px;
     text-transform: uppercase;
     cursor: pointer;
+    -webkit-app-region: no-drag;
 }
 
 .empty-btn:hover {
@@ -279,9 +278,7 @@
     gap: 4px;
 }
 
-.completed-icon {
-    font-size: 28px;
-}
+.completed-icon { font-size: 28px; }
 
 .completed-text {
     font-size: 15px;
@@ -309,11 +306,10 @@
     letter-spacing: 1.5px;
     text-transform: uppercase;
     cursor: pointer;
+    -webkit-app-region: no-drag;
 }
 
-.completed-btn:hover {
-    background: rgba(34, 197, 94, 0.2);
-}
+.completed-btn:hover { background: rgba(34, 197, 94, 0.2); }
 
 /* ---- SKILLS TRACK ---- */
 .overlay-active {
@@ -380,40 +376,13 @@
 }
 
 /* Opacity & Size Tiers */
-.slot-current {
-    opacity: 1.0;
-    width: 108px;
-}
-
-.slot-next1 {
-    opacity: 0.75;
-    width: 72px;
-}
-
-.slot-next2 {
-    opacity: 0.58;
-    width: 60px;
-}
-
-.slot-next3 {
-    opacity: 0.42;
-    width: 48px;
-}
-
-.slot-next4 {
-    opacity: 0.28;
-    width: 38px;
-}
-
-.slot-next5 {
-    opacity: 0.16;
-    width: 32px;
-}
-
-.slot-next6 {
-    opacity: 0.08;
-    width: 26px;
-}
+.slot-current { opacity: 1.0; width: 108px; }
+.slot-next1 { opacity: 0.75; width: 72px; }
+.slot-next2 { opacity: 0.58; width: 60px; }
+.slot-next3 { opacity: 0.42; width: 48px; }
+.slot-next4 { opacity: 0.28; width: 38px; }
+.slot-next5 { opacity: 0.16; width: 32px; }
+.slot-next6 { opacity: 0.08; width: 26px; }
 
 /* CURRENT variant */
 .slot-current .slot-icon-wrap {
@@ -427,6 +396,7 @@
     transition: all 300ms cubic-bezier(0.4, 0, 0.2, 1);
 }
 
+/* Style-specific glow colors */
 .slot-current.style-necro {
     --style-color: #A855F7;
     --style-glow-primary: rgba(168, 85, 247, 0.45);
@@ -462,11 +432,11 @@
     --style-glow-inner: rgba(100, 116, 139, 0.08);
 }
 
+/* Grouped current */
 .slot-current .slot-icon-wrap.is-grouped {
     width: 108px;
     height: 82px;
     padding: 0;
-    gap: 0;
     display: flex;
     align-items: center;
     justify-content: center;
@@ -522,6 +492,7 @@
     animation: pulse-slow 3s ease-in-out infinite;
 }
 
+/* Slot name */
 .slot-name {
     font-size: 10px;
     font-family: var(--font-body);
@@ -540,7 +511,7 @@
     font-weight: 400;
 }
 
-/* Keybind Badge Redesign */
+/* Keybind Badge */
 .kb-badge {
     background: rgba(0, 0, 0, 0.4);
     border: 1px solid var(--gold-dim);
@@ -594,28 +565,15 @@
     font-size: 10px;
 }
 
-.kb-badge.is-compact.has-mod .kb-mod {
-    font-size: 5px;
-}
-
-.kb-badge.is-compact.has-mod .kb-base {
-    font-size: 8px;
-}
+.kb-badge.is-compact.has-mod .kb-mod { font-size: 5px; }
+.kb-badge.is-compact.has-mod .kb-base { font-size: 8px; }
 
 /* Tiered sizing for compact badges */
-.slot-next1 .kb-badge.is-compact {
-    font-size: 8px;
-}
+.slot-next1 .kb-badge.is-compact { font-size: 8px; }
+.slot-next2 .kb-badge.is-compact { font-size: 7px; }
+.slot-next3 .kb-badge.is-compact { font-size: 6px; }
 
-.slot-next2 .kb-badge.is-compact {
-    font-size: 7px;
-}
-
-.slot-next3 .kb-badge.is-compact {
-    font-size: 6px;
-}
-
-/* Grouped icons */
+/* Grouped icons (next) */
 .grouped-icons {
     display: flex;
     flex-direction: column;
@@ -623,18 +581,11 @@
     gap: 2px;
     position: relative;
     padding: 2px 0 14px;
-    /* Space for the badge */
 }
 
-.grouped-separator {
-    display: none;
-    /* Removed completely per mockup */
-}
-
-/* "MESMO TICK" Badge (Overlay) */
 .grouped-tick-badge {
     position: absolute;
-    bottom: 0px;
+    bottom: 0;
     left: 50%;
     transform: translateX(-50%);
     background: rgba(200, 168, 75, 0.1);
@@ -657,7 +608,6 @@
     overflow: hidden;
 }
 
-/* Grouped icons NEXT */
 .next-grouped {
     border-color: var(--gold-dim);
     padding: 3px 0 12px !important;
@@ -738,6 +688,10 @@
     background: linear-gradient(90deg, var(--gold), var(--gold-light));
 }
 
+.gcd-fill-passive {
+    background: linear-gradient(90deg, #22c55e, #4ade80);
+}
+
 .gcd-fill-complete {
     background: var(--success);
     animation: flash-success 300ms ease;
@@ -748,20 +702,9 @@
 }
 
 @keyframes gcd-error-blink {
-
-    0%,
-    100% {
-        background: var(--bg-tertiary);
-    }
-
-    25%,
-    75% {
-        background: rgba(239, 68, 68, 0.3);
-    }
-
-    50% {
-        background: rgba(239, 68, 68, 0.5);
-    }
+    0%, 100% { background: var(--bg-tertiary); }
+    25%, 75% { background: rgba(239, 68, 68, 0.3); }
+    50% { background: rgba(239, 68, 68, 0.5); }
 }
 
 .gcd-remaining {
@@ -784,45 +727,6 @@
     font-family: var(--font-body);
     font-weight: 600;
     animation: blink-text 1s infinite;
-}
-
-/* ---- MECHANIC ALERT ---- */
-.mechanic-alert {
-    height: 20px;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    gap: 4px;
-    font-size: 10px;
-    font-weight: 700;
-    font-family: var(--font-body);
-    animation: blink-text 1s infinite, alert-expand 150ms ease;
-}
-
-.alert-warning {
-    color: var(--warning);
-    background: rgba(245, 158, 11, 0.08);
-}
-
-.alert-danger {
-    color: var(--error);
-    background: rgba(239, 68, 68, 0.08);
-}
-
-.alert-icon {
-    font-size: 12px;
-}
-
-@keyframes alert-expand {
-    from {
-        height: 0;
-        opacity: 0;
-    }
-
-    to {
-        height: 20px;
-        opacity: 1;
-    }
 }
 
 /* ---- TRACKING INDICATOR ---- */
@@ -848,6 +752,7 @@
     position: relative;
     flex-shrink: 0;
     margin-right: 4px;
+    -webkit-app-region: no-drag;
 }
 
 .phase-badge {
@@ -863,9 +768,7 @@
     gap: 3px;
 }
 
-.phase-arrow {
-    font-size: 8px;
-}
+.phase-arrow { font-size: 8px; }
 
 .phase-dropdown {
     position: absolute;
@@ -892,10 +795,5 @@
     cursor: pointer;
 }
 
-.phase-dropdown-item:hover {
-    background: var(--bg-hover);
-}
-
-.phase-dropdown-item.active {
-    background: var(--gold-dim);
-}
+.phase-dropdown-item:hover { background: var(--bg-hover); }
+.phase-dropdown-item.active { background: var(--gold-dim); }

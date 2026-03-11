@@ -2,6 +2,7 @@ const { app, BrowserWindow, ipcMain, screen, dialog, shell } = require('electron
 const { uIOhook, UiohookKey } = require('uiohook-napi');
 const path = require('path');
 const fs = require('fs');
+const https = require('https');
 const KeybindManager = require('./keybind-manager');
 
 // ============ PATHS ============
@@ -18,67 +19,77 @@ const ROTATIONS_DIR = path.join(DATA_DIR, 'rotations');
 
 // ============ MIGRATION ============
 function migrateData() {
-    // 1. Migrate icons from legacy assets folder to userData
     const legacyIconsDir = path.join(__dirname, '..', 'assets', 'abilities-icons');
     if (fs.existsSync(legacyIconsDir)) {
-        console.log('Migrating icons from', legacyIconsDir, 'to', ICONS_DIR);
         try {
             const files = fs.readdirSync(legacyIconsDir).filter(f => f.endsWith('.png') || f.endsWith('.webp'));
-            files.forEach(file => {
-                const src = path.join(legacyIconsDir, file);
+            for (const file of files) {
                 const dest = path.join(ICONS_DIR, file);
                 if (!fs.existsSync(dest)) {
-                    fs.copyFileSync(src, dest);
+                    fs.copyFileSync(path.join(legacyIconsDir, file), dest);
                 }
-            });
+            }
         } catch (e) {
             console.error('Icons migration failed:', e);
         }
     }
 
-    // 2. Migrate data from legacy root data folder to userData
     const oldDataDir = path.join(__dirname, '..', 'data');
     if (fs.existsSync(oldDataDir) && oldDataDir !== DATA_DIR) {
-        console.log('Migrating data from', oldDataDir, 'to', DATA_DIR);
         try {
-            // Migrate settings
             const oldSettings = path.join(oldDataDir, 'settings.json');
             if (fs.existsSync(oldSettings) && !fs.existsSync(SETTINGS_PATH)) {
                 fs.copyFileSync(oldSettings, SETTINGS_PATH);
             }
-
-            // Migrate abilities
             const oldAbilities = path.join(oldDataDir, 'abilities.json');
             if (fs.existsSync(oldAbilities) && !fs.existsSync(ABILITIES_PATH)) {
                 fs.copyFileSync(oldAbilities, ABILITIES_PATH);
             }
-
-            // Migrate rotations
             const oldRotationsDir = path.join(oldDataDir, 'rotations');
             if (fs.existsSync(oldRotationsDir)) {
-                const files = fs.readdirSync(oldRotationsDir).filter(f => f.endsWith('.json'));
-                files.forEach(file => {
-                    const src = path.join(oldRotationsDir, file);
+                for (const file of fs.readdirSync(oldRotationsDir).filter(f => f.endsWith('.json'))) {
                     const dest = path.join(ROTATIONS_DIR, file);
                     if (!fs.existsSync(dest)) {
-                        fs.copyFileSync(src, dest);
+                        fs.copyFileSync(path.join(oldRotationsDir, file), dest);
                     }
-                });
+                }
             }
-            console.log('Data migration complete.');
         } catch (e) {
-            console.error('Migration failed:', e);
+            console.error('Data migration failed:', e);
         }
     }
 
-    // 3. Fallback: If no abilities.json in userData, copy the default one from assets
-    const defaultAbilities = path.join(__dirname, '..', 'assets', 'abilities.json');
-    if (!fs.existsSync(ABILITIES_PATH) && fs.existsSync(defaultAbilities)) {
-        try {
-            fs.copyFileSync(defaultAbilities, ABILITIES_PATH);
-            console.log('Default abilities copied to userData');
-        } catch (e) {
-            console.error('Failed to copy default abilities:', e);
+    // Merge default abilities: add any new abilities from bundled data without overwriting user's existing ones
+    const defaultAbilitiesPaths = [
+        path.join(__dirname, '..', 'assets', 'abilities.json'),
+        path.join(__dirname, '..', 'data', 'abilities.json'),
+    ];
+    for (const defaultPath of defaultAbilitiesPaths) {
+        if (fs.existsSync(defaultPath)) {
+            try {
+                const defaults = JSON.parse(fs.readFileSync(defaultPath, 'utf8'));
+                if (fs.existsSync(ABILITIES_PATH)) {
+                    // Merge: add new abilities without overwriting existing ones
+                    const existing = JSON.parse(fs.readFileSync(ABILITIES_PATH, 'utf8'));
+                    let added = 0;
+                    for (const [id, ability] of Object.entries(defaults)) {
+                        if (!existing[id]) {
+                            existing[id] = ability;
+                            added++;
+                        }
+                    }
+                    if (added > 0) {
+                        fs.writeFileSync(ABILITIES_PATH, JSON.stringify(existing, null, 2), 'utf8');
+                        console.log(`Merged ${added} new abilities from defaults.`);
+                    }
+                } else {
+                    // First run: copy the whole file
+                    fs.copyFileSync(defaultPath, ABILITIES_PATH);
+                }
+                break; // Use the first available default file
+            } catch (e) {
+                console.error('Failed to merge default abilities:', e);
+            }
         }
     }
 }
@@ -98,7 +109,7 @@ function loadJSON(filePath, fallback = {}) {
             return JSON.parse(fs.readFileSync(filePath, 'utf8'));
         }
     } catch (e) {
-        console.error(`Erro ao carregar ${filePath}:`, e);
+        console.error(`Error loading ${filePath}:`, e);
     }
     return fallback;
 }
@@ -108,7 +119,7 @@ function saveJSON(filePath, data) {
         fs.writeFileSync(filePath, JSON.stringify(data, null, 2), 'utf8');
         return true;
     } catch (e) {
-        console.error(`Erro ao salvar ${filePath}:`, e);
+        console.error(`Error saving ${filePath}:`, e);
         return false;
     }
 }
@@ -118,16 +129,18 @@ function loadSettings() {
         overlay: {
             x: 100, y: 50, width: 640, height: 115, opacity: 0.90,
             showPreviousSlot: true, showSkillNames: true, iconSize: 'medium',
-            pulseSpeed: 'normal', alertDuration: 4000, flashOnError: false
+            pulseSpeed: 'normal', alertDuration: 4000, flashOnError: false,
         },
         lastRotation: null,
-        sounds: { onError: true, onError_volume: 0.5, onPhaseComplete: true }
+        sounds: { onError: true, onError_volume: 0.5, onPhaseComplete: true },
     };
     const saved = loadJSON(SETTINGS_PATH, defaults);
     return { ...defaults, ...saved, overlay: { ...defaults.overlay, ...saved.overlay } };
 }
 
-function saveSettings(data) { return saveJSON(SETTINGS_PATH, data); }
+function saveSettings(data) {
+    return saveJSON(SETTINGS_PATH, data);
+}
 
 function loadAbilities() {
     return loadJSON(ABILITIES_PATH, {});
@@ -141,30 +154,33 @@ function loadRotations() {
     const rotations = [];
     try {
         if (fs.existsSync(ROTATIONS_DIR)) {
-            const files = fs.readdirSync(ROTATIONS_DIR).filter(f => f.endsWith('.json'));
-            for (const file of files) {
+            for (const file of fs.readdirSync(ROTATIONS_DIR).filter(f => f.endsWith('.json'))) {
                 try {
                     const data = JSON.parse(fs.readFileSync(path.join(ROTATIONS_DIR, file), 'utf8'));
+                    // Ensure every rotation has an id (use filename as fallback for legacy files)
+                    if (!data.id) {
+                        data.id = file.replace('.json', '');
+                    }
+                    data._fileName = file;
                     rotations.push(data);
                 } catch (e) {
-                    console.error(`Erro ao carregar rotação ${file}:`, e);
+                    console.error(`Error loading rotation ${file}:`, e);
                 }
             }
         }
     } catch (e) {
-        console.error('Erro ao listar rotações:', e);
+        console.error('Error listing rotations:', e);
     }
-    // Also load legacy rotations.json from assets
+
+    // Legacy rotations.json from assets
     const legacyPath = path.join(__dirname, '..', 'assets', 'rotations.json');
     if (fs.existsSync(legacyPath)) {
         try {
             const legacy = JSON.parse(fs.readFileSync(legacyPath, 'utf8'));
             if (legacy.bosses && Array.isArray(legacy.bosses)) {
                 for (const boss of legacy.bosses) {
-                    // Only add if not already in rotations
                     if (!rotations.find(r => r.id === boss.id)) {
-                        // Convert legacy format to new format
-                        const converted = {
+                        rotations.push({
                             id: boss.id || boss.name.toLowerCase().replace(/[^a-z0-9]/g, '-'),
                             name: boss.name,
                             style: boss.category || 'util',
@@ -173,18 +189,15 @@ function loadRotations() {
                                 id: 'default',
                                 name: 'Rotação',
                                 steps: (boss.rotation || []).map(skill => ({
-                                    skills: [skill],
-                                    note: '',
-                                    passive: false,
+                                    skills: [skill], note: '', passive: false,
                                 })),
                             }],
-                        };
-                        rotations.push(converted);
+                        });
                     }
                 }
             }
         } catch (e) {
-            console.error('Erro ao carregar rotações legacy:', e);
+            console.error('Error loading legacy rotations:', e);
         }
     }
     return rotations;
@@ -197,45 +210,67 @@ function saveRotation(name, data) {
 }
 
 function deleteRotation(identifier) {
-    // First try by slug name
+    if (!identifier) return false;
     const safeName = identifier.replace(/[^a-z0-9_-]/gi, '_').toLowerCase();
     const fileByName = path.join(ROTATIONS_DIR, `${safeName}.json`);
     try {
+        // Try direct filename match
         if (fs.existsSync(fileByName)) {
             fs.unlinkSync(fileByName);
             return true;
         }
-        // If not found by slug, search by id inside JSON files
-        const files = fs.readdirSync(ROTATIONS_DIR).filter(f => f.endsWith('.json'));
-        for (const file of files) {
+        // Try exact identifier as filename (for legacy files with mixed case)
+        const exactFile = path.join(ROTATIONS_DIR, `${identifier}.json`);
+        if (fs.existsSync(exactFile)) {
+            fs.unlinkSync(exactFile);
+            return true;
+        }
+        // Search by id or _fileName inside JSON files
+        for (const file of fs.readdirSync(ROTATIONS_DIR).filter(f => f.endsWith('.json'))) {
             try {
                 const filePath = path.join(ROTATIONS_DIR, file);
                 const data = JSON.parse(fs.readFileSync(filePath, 'utf8'));
-                if (data.id === identifier) {
+                if (data.id === identifier || data._fileName === `${identifier}.json` || data.name === identifier) {
                     fs.unlinkSync(filePath);
                     return true;
                 }
-            } catch (e) { /* skip invalid files */ }
+            } catch (e) { /* skip invalid */ }
         }
     } catch (e) {
-        console.error(`Erro ao deletar rotação:`, e);
+        console.error('Error deleting rotation:', e);
     }
     return false;
+}
+
+// ============ BROADCAST HELPERS ============
+function broadcastToOverlay(channel, data) {
+    if (overlayWindow && !overlayWindow.isDestroyed()) {
+        overlayWindow.webContents.send(channel, data);
+    }
+}
+
+function broadcastToSettings(channel, data) {
+    if (settingsWindow && !settingsWindow.isDestroyed()) {
+        settingsWindow.webContents.send(channel, data);
+    }
+}
+
+function broadcastToAll(channel, data) {
+    broadcastToOverlay(channel, data);
+    broadcastToSettings(channel, data);
 }
 
 // ============ WINDOW CREATION ============
 const isDev = process.argv.includes('--dev') || process.env.NODE_ENV === 'development';
 
 function getRendererURL(page) {
-    if (isDev) {
-        return `http://localhost:5173/${page}/index.html`;
-    }
+    if (isDev) return `http://localhost:5173/${page}/index.html`;
     return `file://${path.join(__dirname, '..', 'dist-vite', page, 'index.html')}`;
 }
 
 function createOverlayWindow() {
     const settings = loadSettings();
-    const { width: screenW, height: screenH } = screen.getPrimaryDisplay().workAreaSize;
+    const { width: screenW } = screen.getPrimaryDisplay().workAreaSize;
 
     overlayWindow = new BrowserWindow({
         width: settings.overlay.width || 640,
@@ -255,13 +290,10 @@ function createOverlayWindow() {
             nodeIntegration: false,
             webSecurity: false,
             backgroundThrottling: false,
-        }
+        },
     });
 
-    overlayWindow.once('ready-to-show', () => {
-        overlayWindow.show();
-    });
-
+    overlayWindow.once('ready-to-show', () => overlayWindow.show());
     overlayWindow.loadURL(getRendererURL('overlay'));
     overlayWindow.setAlwaysOnTop(true, 'screen-saver');
     overlayWindow.setVisibleOnAllWorkspaces(true);
@@ -298,9 +330,7 @@ function createOverlayWindow() {
 
     overlayWindow.on('closed', () => { overlayWindow = null; });
 
-    if (isDev) {
-        overlayWindow.webContents.openDevTools({ mode: 'detach' });
-    }
+    if (isDev) overlayWindow.webContents.openDevTools({ mode: 'detach' });
 }
 
 function createSettingsWindow() {
@@ -321,52 +351,30 @@ function createSettingsWindow() {
             contextIsolation: true,
             nodeIntegration: false,
             webSecurity: false,
-        }
+        },
     });
 
     settingsWindow.loadURL(getRendererURL('settings'));
-
     settingsWindow.on('closed', () => { settingsWindow = null; });
 
-    if (isDev) {
-        settingsWindow.webContents.openDevTools({ mode: 'detach' });
-    }
+    if (isDev) settingsWindow.webContents.openDevTools({ mode: 'detach' });
 }
 
 // ============ CRASH HANDLERS ============
 process.on('uncaughtException', (err) => {
     console.error('[CRASH] Uncaught Exception:', err);
-    // NÃO chamar app.quit() aqui — apenas logar
 });
+
 process.on('unhandledRejection', (reason) => {
     console.error('[CRASH] Unhandled Rejection:', reason);
 });
 
-// ============ APP LIFECYCLE ============
-app.whenReady().then(() => {
-    createOverlayWindow();
-    setupUiohook();
-});
-
-app.on('will-quit', () => {
-    try {
-        keybindManager.unregisterAll();
-    } catch (e) {
-        console.error('Error unregistering keys on quit:', e);
-    }
-});
-
-app.on('window-all-closed', () => {
-    try { uIOhook.stop(); } catch (e) { }
-    app.quit();
-});
-
-// ============ UIOHOOK SETUP ============
+// ============ UIOHOOK ============
 const keycodeToChar = {};
 
 function setupUiohook() {
-    // Mapeamento completo: letras, números, F-keys, especiais
     const manualMap = {
+        // Letters
         [UiohookKey.A]: 'a', [UiohookKey.B]: 'b', [UiohookKey.C]: 'c',
         [UiohookKey.D]: 'd', [UiohookKey.E]: 'e', [UiohookKey.F]: 'f',
         [UiohookKey.G]: 'g', [UiohookKey.H]: 'h', [UiohookKey.I]: 'i',
@@ -376,24 +384,51 @@ function setupUiohook() {
         [UiohookKey.S]: 's', [UiohookKey.T]: 't', [UiohookKey.U]: 'u',
         [UiohookKey.V]: 'v', [UiohookKey.W]: 'w', [UiohookKey.X]: 'x',
         [UiohookKey.Y]: 'y', [UiohookKey.Z]: 'z',
+        // Number row
         [UiohookKey[0]]: '0', [UiohookKey[1]]: '1', [UiohookKey[2]]: '2',
         [UiohookKey[3]]: '3', [UiohookKey[4]]: '4', [UiohookKey[5]]: '5',
         [UiohookKey[6]]: '6', [UiohookKey[7]]: '7', [UiohookKey[8]]: '8',
         [UiohookKey[9]]: '9',
+        // Function keys
         [UiohookKey.F1]: 'f1', [UiohookKey.F2]: 'f2', [UiohookKey.F3]: 'f3',
         [UiohookKey.F4]: 'f4', [UiohookKey.F5]: 'f5', [UiohookKey.F6]: 'f6',
         [UiohookKey.F7]: 'f7', [UiohookKey.F8]: 'f8', [UiohookKey.F9]: 'f9',
         [UiohookKey.F10]: 'f10', [UiohookKey.F11]: 'f11', [UiohookKey.F12]: 'f12',
-        [UiohookKey.Space]: 'space',
-        [UiohookKey.Tab]: 'tab',
-        [UiohookKey.Escape]: 'escape',
-        [UiohookKey.Backspace]: 'backspace',
-        [UiohookKey.Enter]: 'enter',
+        [UiohookKey.F13]: 'f13', [UiohookKey.F14]: 'f14', [UiohookKey.F15]: 'f15',
+        [UiohookKey.F16]: 'f16', [UiohookKey.F17]: 'f17', [UiohookKey.F18]: 'f18',
+        [UiohookKey.F19]: 'f19', [UiohookKey.F20]: 'f20', [UiohookKey.F21]: 'f21',
+        [UiohookKey.F22]: 'f22', [UiohookKey.F23]: 'f23', [UiohookKey.F24]: 'f24',
+        // Common special keys
+        [UiohookKey.Space]: 'space', [UiohookKey.Tab]: 'tab',
+        [UiohookKey.Escape]: 'escape', [UiohookKey.Backspace]: 'backspace',
+        [UiohookKey.Enter]: 'enter', [UiohookKey.CapsLock]: 'capslock',
+        // Navigation keys
+        [UiohookKey.PageUp]: 'pageup', [UiohookKey.PageDown]: 'pagedown',
+        [UiohookKey.End]: 'end', [UiohookKey.Home]: 'home',
+        [UiohookKey.Insert]: 'insert', [UiohookKey.Delete]: 'delete',
+        // Arrow keys
+        [UiohookKey.ArrowLeft]: 'arrowleft', [UiohookKey.ArrowUp]: 'arrowup',
+        [UiohookKey.ArrowRight]: 'arrowright', [UiohookKey.ArrowDown]: 'arrowdown',
+        // Numpad digits
         [UiohookKey.Numpad0]: 'num0', [UiohookKey.Numpad1]: 'num1',
         [UiohookKey.Numpad2]: 'num2', [UiohookKey.Numpad3]: 'num3',
         [UiohookKey.Numpad4]: 'num4', [UiohookKey.Numpad5]: 'num5',
         [UiohookKey.Numpad6]: 'num6', [UiohookKey.Numpad7]: 'num7',
         [UiohookKey.Numpad8]: 'num8', [UiohookKey.Numpad9]: 'num9',
+        // Numpad operators
+        [UiohookKey.NumpadMultiply]: 'nummultiply', [UiohookKey.NumpadAdd]: 'numadd',
+        [UiohookKey.NumpadSubtract]: 'numsubtract', [UiohookKey.NumpadDecimal]: 'numdecimal',
+        [UiohookKey.NumpadDivide]: 'numdivide',
+        // Punctuation & symbols
+        [UiohookKey.Semicolon]: ';', [UiohookKey.Equal]: '=',
+        [UiohookKey.Comma]: ',', [UiohookKey.Minus]: '-',
+        [UiohookKey.Period]: '.', [UiohookKey.Slash]: '/',
+        [UiohookKey.Backquote]: '`', [UiohookKey.BracketLeft]: '[',
+        [UiohookKey.Backslash]: '\\', [UiohookKey.BracketRight]: ']',
+        [UiohookKey.Quote]: "'",
+        // Lock & misc keys
+        [UiohookKey.NumLock]: 'numlock', [UiohookKey.ScrollLock]: 'scrolllock',
+        [UiohookKey.PrintScreen]: 'printscreen',
     };
     Object.assign(keycodeToChar, manualMap);
 
@@ -404,66 +439,71 @@ function setupUiohook() {
                 const baseKey = keycodeToChar[e.keycode];
                 if (!baseKey) return;
 
-                const res = [];
-                if (e.ctrlKey) res.push('ctrl');
-                if (e.shiftKey) res.push('shift');
-                if (e.altKey) res.push('alt');
-                if (e.metaKey) res.push('meta');
-                res.push(baseKey);
-                const comboStr = res.join('+');
+                const parts = [];
+                if (e.ctrlKey) parts.push('ctrl');
+                if (e.shiftKey) parts.push('shift');
+                if (e.altKey) parts.push('alt');
+                if (e.metaKey) parts.push('meta');
+                parts.push(baseKey);
+                const comboStr = parts.join('+');
 
                 if (keybindManager.isRegistered(comboStr)) {
-                    if (overlayWindow && !overlayWindow.isDestroyed()) {
-                        overlayWindow.webContents.send('key-pressed', { key: comboStr });
-                    }
+                    broadcastToOverlay('key-pressed', { key: comboStr });
                 }
             } catch (err) {
-                console.error('[uIOhook] keydown handler error:', err);
+                console.error('[uIOhook] keydown error:', err);
             }
         });
-
         uIOhook.start();
     } catch (err) {
         console.error('[CRASH] Error starting uIOhook:', err);
     }
 }
 
-// ============ IPC HANDLERS ============
+// ============ APP LIFECYCLE ============
+app.whenReady().then(() => {
+    createOverlayWindow();
+    setupUiohook();
+});
 
-// -- Janelas --
-ipcMain.removeAllListeners('close-overlay');
+app.on('will-quit', () => {
+    try { keybindManager.unregisterAll(); } catch (e) { /* ignore */ }
+});
+
+app.on('window-all-closed', () => {
+    try { uIOhook.stop(); } catch (e) { /* ignore */ }
+    app.quit();
+});
+
+// ============ IPC: WINDOW ============
 ipcMain.on('close-overlay', () => {
     if (overlayWindow && !overlayWindow.isDestroyed()) overlayWindow.close();
     app.quit();
 });
-ipcMain.removeAllListeners('minimize-overlay');
+
 ipcMain.on('minimize-overlay', () => {
     if (overlayWindow && !overlayWindow.isDestroyed()) overlayWindow.minimize();
 });
-ipcMain.removeAllListeners('open-settings');
+
 ipcMain.on('open-settings', () => createSettingsWindow());
-ipcMain.removeAllListeners('close-settings');
+
+ipcMain.on('use-rotation-in-overlay', (_, rotationId) => {
+    // Save as last rotation in settings
+    const s = loadSettings();
+    s.lastRotation = rotationId;
+    saveSettings(s);
+    // Tell overlay to load this rotation
+    broadcastToOverlay('rotation-selected', { rotationId });
+});
+
 ipcMain.on('close-settings', () => {
     if (settingsWindow && !settingsWindow.isDestroyed()) settingsWindow.close();
 });
-ipcMain.removeAllListeners('set-opacity');
+
 ipcMain.on('set-opacity', (_, val) => {
-    if (overlayWindow && !overlayWindow.isDestroyed()) {
-        overlayWindow.setOpacity(val);
-    }
+    if (overlayWindow && !overlayWindow.isDestroyed()) overlayWindow.setOpacity(val);
 });
-ipcMain.removeAllListeners('set-window-size');
-let setWindowSizeTimeout = null;
-ipcMain.on('set-window-size', (event, width, height) => {
-    clearTimeout(setWindowSizeTimeout);
-    setWindowSizeTimeout = setTimeout(() => {
-        const win = BrowserWindow.fromWebContents(event.sender);
-        if (win && !win.isDestroyed()) {
-            win.setSize(Math.round(width), Math.round(height));
-        }
-    }, 30);
-});
-ipcMain.removeAllListeners('set-ignore-mouse-events');
+
 ipcMain.on('set-ignore-mouse-events', (event, ignore) => {
     const win = BrowserWindow.fromWebContents(event.sender);
     if (win && !win.isDestroyed()) {
@@ -471,60 +511,45 @@ ipcMain.on('set-ignore-mouse-events', (event, ignore) => {
     }
 });
 
-// -- Dados --
+// ============ IPC: DATA ============
 ipcMain.handle('load-abilities', () => loadAbilities());
+
 ipcMain.handle('save-abilities', (_, data) => {
     saveAbilities(data);
-    // Broadcast abilities change to overlay in real-time
-    if (overlayWindow && !overlayWindow.isDestroyed()) {
-        overlayWindow.webContents.send('abilities-changed', data);
-    }
+    broadcastToOverlay('abilities-changed', data);
     return true;
 });
+
 ipcMain.handle('load-rotations', () => loadRotations());
+
 ipcMain.handle('save-rotation', (_, name, data) => {
     saveRotation(name, data);
-    // Broadcast rotations change to all windows in real-time
     const rots = loadRotations();
-    if (overlayWindow && !overlayWindow.isDestroyed()) {
-        overlayWindow.webContents.send('rotations-changed', rots);
-    }
-    if (settingsWindow && !settingsWindow.isDestroyed()) {
-        settingsWindow.webContents.send('rotations-changed', rots);
-    }
+    broadcastToAll('rotations-changed', rots);
     return true;
 });
+
 ipcMain.handle('delete-rotation', (_, name) => {
     deleteRotation(name);
-    // Broadcast rotations change to all windows in real-time
     const rots = loadRotations();
-    if (overlayWindow && !overlayWindow.isDestroyed()) {
-        overlayWindow.webContents.send('rotations-changed', rots);
-    }
-    if (settingsWindow && !settingsWindow.isDestroyed()) {
-        settingsWindow.webContents.send('rotations-changed', rots);
-    }
+    broadcastToAll('rotations-changed', rots);
     return true;
 });
+
 ipcMain.handle('load-settings', () => loadSettings());
+
 ipcMain.handle('save-settings', (_, data) => {
     saveSettings(data);
-    // Notify overlay of settings changes
     if (overlayWindow && !overlayWindow.isDestroyed()) {
         overlayWindow.webContents.send('settings-changed', data);
-        if (data.overlay) {
-            if (data.overlay.opacity != null) {
-                overlayWindow.setOpacity(Number(data.overlay.opacity));
-            }
-            if (data.overlay.width && data.overlay.height) {
-                overlayWindow.setSize(Math.round(data.overlay.width), Math.round(data.overlay.height));
-            }
+        if (data.overlay?.opacity != null) {
+            overlayWindow.setOpacity(Number(data.overlay.opacity));
         }
     }
     return true;
 });
 
-// -- Ícones --
+// ============ IPC: ICONS ============
 ipcMain.handle('choose-icon', async (_, abilityId) => {
     const win = settingsWindow || overlayWindow;
     if (!win) return null;
@@ -534,16 +559,13 @@ ipcMain.handle('choose-icon', async (_, abilityId) => {
         filters: [{ name: 'Imagens', extensions: ['png', 'webp', 'jpg'] }],
         properties: ['openFile'],
     });
-
     if (canceled || filePaths.length === 0) return null;
 
     try {
-        const src = filePaths[0];
-        const dest = path.join(ICONS_DIR, `${abilityId}.png`);
-        fs.copyFileSync(src, dest);
+        fs.copyFileSync(filePaths[0], path.join(ICONS_DIR, `${abilityId}.png`));
         return true;
     } catch (err) {
-        console.error('Erro ao copiar ícone:', err);
+        console.error('Error copying icon:', err);
         return null;
     }
 });
@@ -556,15 +578,12 @@ ipcMain.handle('remove-icon', (_, abilityId) => {
             return true;
         }
     } catch (e) {
-        console.error('Erro ao remover ícone:', e);
+        console.error('Error removing icon:', e);
     }
     return false;
 });
 
-ipcMain.removeAllListeners('open-icons-folder');
-ipcMain.on('open-icons-folder', () => {
-    shell.openPath(ICONS_DIR);
-});
+ipcMain.on('open-icons-folder', () => shell.openPath(ICONS_DIR));
 
 ipcMain.handle('get-icon-path', (_, abilityId) => {
     if (!abilityId) return null;
@@ -578,10 +597,8 @@ ipcMain.handle('get-icon-path', (_, abilityId) => {
 ipcMain.handle('get-all-icon-status', () => {
     const abilities = loadAbilities();
     const result = { withIcon: [], withoutIcon: [], total: 0, iconDir: ICONS_DIR };
-    for (const [id, ab] of Object.entries(abilities)) {
-        const iconPath = path.join(ICONS_DIR, `${id}.png`);
-        const hasIcon = fs.existsSync(iconPath);
-        if (hasIcon) {
+    for (const id of Object.keys(abilities)) {
+        if (fs.existsSync(path.join(ICONS_DIR, `${id}.png`))) {
             result.withIcon.push(id);
         } else {
             result.withoutIcon.push(id);
@@ -591,9 +608,9 @@ ipcMain.handle('get-all-icon-status', () => {
     return result;
 });
 
-// -- Keybinds --
-ipcMain.removeAllListeners('register-rotation-keys');
+// ============ IPC: KEYBINDS ============
 let registerKeysTimeout = null;
+
 ipcMain.on('register-rotation-keys', (_, keyMap) => {
     clearTimeout(registerKeysTimeout);
     registerKeysTimeout = setTimeout(() => {
@@ -603,16 +620,11 @@ ipcMain.on('register-rotation-keys', (_, keyMap) => {
         } catch (e) {
             console.error('Error registering rotation keys:', e);
         }
-    }, 50); // debounce 50ms
+    }, 50);
 });
 
-ipcMain.removeAllListeners('unregister-all-keys');
 ipcMain.on('unregister-all-keys', () => {
-    try {
-        keybindManager.unregisterAll();
-    } catch (e) {
-        console.error('Error unregistering all keys:', e);
-    }
+    try { keybindManager.unregisterAll(); } catch (e) { /* ignore */ }
 });
 
 ipcMain.handle('register-keybind', (_, combo, abilityId) => {
@@ -620,32 +632,14 @@ ipcMain.handle('register-keybind', (_, combo, abilityId) => {
     return true;
 });
 
-ipcMain.handle('unregister-keybind', (_, combo) => {
-    // Not really needed since we rebuild on rotation load
-    return true;
-});
+ipcMain.handle('unregister-keybind', () => true);
 
 ipcMain.handle('check-conflict', (_, combo, excludeId) => {
     return keybindManager.getConflicts(keybindManager.parseCombo(combo), excludeId);
 });
 
-// -- PVME Fetch (mantido do original) --
-const https = require('https');
-
-function fetchJson(url) {
-    return new Promise((resolve, reject) => {
-        https.get(url, { headers: { 'User-Agent': 'RS3-Rotation-Overlay-App' } }, (res) => {
-            let data = '';
-            res.on('data', chunk => data += chunk);
-            res.on('end', () => {
-                if (res.statusCode === 200) resolve(JSON.parse(data));
-                else reject(new Error(`Status Code: ${res.statusCode}`));
-            });
-        }).on('error', reject);
-    });
-}
-
-function fetchText(url) {
+// ============ IPC: PVME FETCH ============
+function fetchHTTPS(url) {
     return new Promise((resolve, reject) => {
         https.get(url, { headers: { 'User-Agent': 'RS3-Rotation-Overlay-App' } }, (res) => {
             let data = '';
@@ -663,71 +657,66 @@ function capitalizeFormat(str) {
 }
 
 ipcMain.handle('fetch-pvme-github', async () => {
-    try {
-        const API_BASE = 'https://api.github.com/repos/pvme/pvme-guides/git/trees/master?recursive=1';
-        const RAW_BASE = 'https://raw.githubusercontent.com/pvme/pvme-guides/master/';
+    const API_BASE = 'https://api.github.com/repos/pvme/pvme-guides/git/trees/master?recursive=1';
+    const RAW_BASE = 'https://raw.githubusercontent.com/pvme/pvme-guides/master/';
 
-        const treeData = await fetchJson(API_BASE);
-        const txtFiles = treeData.tree.filter(item =>
-            item.type === 'blob' &&
-            item.path.startsWith('rs3-full-boss-guides/') &&
-            item.path.endsWith('.txt') &&
-            !item.path.includes('index.txt') &&
-            !item.path.includes('README.txt')
-        );
+    const treeData = JSON.parse(await fetchHTTPS(API_BASE));
+    const txtFiles = treeData.tree.filter(item =>
+        item.type === 'blob' &&
+        item.path.startsWith('rs3-full-boss-guides/') &&
+        item.path.endsWith('.txt') &&
+        !item.path.includes('index.txt') &&
+        !item.path.includes('README.txt')
+    );
 
-        const bossesFound = [];
-        for (const item of txtFiles) {
-            try {
-                const text = await fetchText(RAW_BASE + item.path);
-                const pathParts = item.path.split('/');
-                const isSubDir = pathParts.length > 2;
-                const groupRaw = isSubDir ? pathParts[1] : pathParts[1].replace('.txt', '');
-                const bossGroup = capitalizeFormat(groupRaw);
+    const bossesFound = [];
+    for (const item of txtFiles) {
+        try {
+            const text = await fetchHTTPS(RAW_BASE + item.path);
+            const pathParts = item.path.split('/');
+            const isSubDir = pathParts.length > 2;
+            const groupRaw = isSubDir ? pathParts[1] : pathParts[1].replace('.txt', '');
+            const bossGroup = capitalizeFormat(groupRaw);
 
-                let bossName = bossGroup;
-                if (isSubDir) {
-                    bossName += ' - ' + capitalizeFormat(pathParts[pathParts.length - 1].replace('.txt', ''));
-                }
-
-                let category = isSubDir ? bossGroup : capitalizeFormat(item.path.split('/')[1].replace('.txt', ''));
-                const lowerName = item.path.toLowerCase();
-                if (lowerName.includes('hybrid')) category = 'Custom';
-                else if (lowerName.includes('magic') || lowerName.includes('mage')) category = 'Magic';
-                else if (lowerName.includes('melee')) category = 'Melee';
-                else if (lowerName.includes('ranged') || lowerName.includes('range')) category = 'Ranged';
-                else if (lowerName.includes('necro')) category = 'Necromancy';
-
-                const lines = text.split('\n');
-                let inRotationSection = false;
-                const rotationTextChunks = [];
-
-                for (const line of lines) {
-                    const lowerLine = line.toLowerCase();
-                    if (lowerLine.includes('## __rotation__') ||
-                        lowerLine.includes('### inside instance') ||
-                        lowerLine.includes('### phase 1') ||
-                        lowerLine.includes('### p1')) {
-                        inRotationSection = true;
-                    }
-                    if (lowerLine.includes('## __example kill__') || lowerLine.includes('__table of contents__')) break;
-                    if (inRotationSection) rotationTextChunks.push(line);
-                }
-
-                const combinedText = rotationTextChunks.join('\n').trim();
-                if (combinedText.length > 20) {
-                    bossesFound.push({
-                        id: item.path.replace(/\//g, '_').replace('.txt', '').replace(/-/g, '_'),
-                        bossGroup, name: bossName, category, rawText: combinedText,
-                    });
-                }
-            } catch (err) {
-                console.error('Erro ao parsear:', item.path);
+            let bossName = bossGroup;
+            if (isSubDir) {
+                bossName += ' - ' + capitalizeFormat(pathParts[pathParts.length - 1].replace('.txt', ''));
             }
+
+            let category = isSubDir ? bossGroup : capitalizeFormat(item.path.split('/')[1].replace('.txt', ''));
+            const lowerName = item.path.toLowerCase();
+            if (lowerName.includes('hybrid')) category = 'Custom';
+            else if (lowerName.includes('magic') || lowerName.includes('mage')) category = 'Magic';
+            else if (lowerName.includes('melee')) category = 'Melee';
+            else if (lowerName.includes('ranged') || lowerName.includes('range')) category = 'Ranged';
+            else if (lowerName.includes('necro')) category = 'Necromancy';
+
+            const lines = text.split('\n');
+            let inRotation = false;
+            const chunks = [];
+
+            for (const line of lines) {
+                const lower = line.toLowerCase();
+                if (lower.includes('## __rotation__') ||
+                    lower.includes('### inside instance') ||
+                    lower.includes('### phase 1') ||
+                    lower.includes('### p1')) {
+                    inRotation = true;
+                }
+                if (lower.includes('## __example kill__') || lower.includes('__table of contents__')) break;
+                if (inRotation) chunks.push(line);
+            }
+
+            const combined = chunks.join('\n').trim();
+            if (combined.length > 20) {
+                bossesFound.push({
+                    id: item.path.replace(/\//g, '_').replace('.txt', '').replace(/-/g, '_'),
+                    bossGroup, name: bossName, category, rawText: combined,
+                });
+            }
+        } catch (err) {
+            console.error('Error parsing:', item.path);
         }
-        return bossesFound;
-    } catch (err) {
-        console.error('Erro ao buscar PVME GitHub:', err);
-        throw err;
     }
+    return bossesFound;
 });

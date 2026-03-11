@@ -18,16 +18,10 @@ export default class ErrorBoundary extends React.Component {
         if (this.state.hasError) {
             return (
                 <div style={{
-                    padding: 20,
-                    color: '#EF4444',
-                    background: '#08090f',
-                    fontFamily: 'Rajdhani, sans-serif',
-                    height: '100%',
-                    display: 'flex',
-                    flexDirection: 'column',
-                    alignItems: 'center',
-                    justifyContent: 'center',
-                    gap: 8,
+                    padding: 20, color: '#EF4444', background: '#08090f',
+                    fontFamily: 'Rajdhani, sans-serif', height: '100%',
+                    display: 'flex', flexDirection: 'column', alignItems: 'center',
+                    justifyContent: 'center', gap: 8,
                 }}>
                     <div style={{ fontSize: 24 }}>⚠️</div>
                     <div style={{ fontSize: 14, fontWeight: 700 }}>Erro no componente</div>

@@ -1,24 +1,22 @@
-import React, { useState, useEffect, useRef, useCallback, useMemo } from 'react';
+import React, { useState, useEffect, useRef, useCallback } from 'react';
 import AbilitySlot from './AbilitySlot';
 import GCDBar from './GCDBar';
 import PhaseBadge from '../components/PhaseBadge';
 import RotationEngine from '../engine/rotation-engine';
 import GCDTimer from '../engine/gcd-timer';
+import { getStyleColor, formatKeyDisplay } from '../utils/abilities';
 
 const api = window.electronAPI;
 
-// Mapa de estilos → cores
-const STYLE_COLORS = {
-    necro: 'var(--necro)', melee: 'var(--melee)',
-    ranged: 'var(--ranged)', magic: 'var(--magic)', util: 'var(--util)',
-};
-
-export default function Overlay() {
+// ========== CUSTOM HOOK: useOverlayEngine ==========
+function useOverlayEngine() {
     const [abilities, setAbilities] = useState({});
     const [rotations, setRotations] = useState([]);
+    const rotationsRef = useRef([]);
     const [settings, setSettings] = useState(null);
     const [activeRotation, setActiveRotation] = useState(null);
     const [currentStep, setCurrentStep] = useState(null);
+    const [isCurrentPassive, setIsCurrentPassive] = useState(false);
     const [nextSteps, setNextSteps] = useState([]);
     const [progress, setProgress] = useState({ current: 0, total: 0, percent: 0 });
     const [phase, setPhase] = useState(null);
@@ -26,81 +24,79 @@ export default function Overlay() {
     const [gcdState, setGcdState] = useState('idle');
     const [gcdRemaining, setGcdRemaining] = useState('');
     const [isTracking, setIsTracking] = useState(false);
-    const [showDropdown, setShowDropdown] = useState(false);
-    const [dropdownSearch, setDropdownSearch] = useState('');
     const [errorMsg, setErrorMsg] = useState(null);
     const [completed, setCompleted] = useState(false);
     const [iconCache, setIconCache] = useState({});
 
-    // Refs — initialized as null, created in useEffect
+    // Refs
     const engineRef = useRef(null);
     const gcdRef = useRef(null);
     const preInputRef = useRef(null);
     const errorTimeoutRef = useRef(null);
     const passiveTimerRef = useRef(null);
-
-    // Novas Refs de Ciclo de Vida do React
-    const mouseDepthRef = useRef(0);
-    const iconLoadingRef = useRef(new Set());
-    const handleKeyPressRef = useRef(null);
-    const updateViewRef = useRef(null);
-    const checkAutoAdvanceRef = useRef(null);
-    const lastKeyPressRef = useRef(0);
     const gcdTimeoutRef = useRef(null);
     const mouseLeaveTimeoutRef = useRef(null);
+    const mouseDepthRef = useRef(0);
+    const iconLoadingRef = useRef(new Set());
     const iconCacheRef = useRef({});
+    const lastKeyPressRef = useRef(0);
 
-    // Latest-value refs for use inside callbacks (avoids stale closures)
+    // Latest-value refs to avoid stale closures
     const abilitiesRef = useRef(abilities);
     const settingsRef = useRef(settings);
     const completedRef = useRef(completed);
 
-    // Keep refs in sync
     useEffect(() => { abilitiesRef.current = abilities; }, [abilities]);
     useEffect(() => { settingsRef.current = settings; }, [settings]);
     useEffect(() => { completedRef.current = completed; }, [completed]);
 
-    // ========== INITIALIZE ENGINE & GCD ==========
-    useEffect(() => {
-        engineRef.current = new RotationEngine();
-        gcdRef.current = new GCDTimer();
+    // Stable function refs
+    const updateViewRef = useRef(null);
+    const checkAutoAdvanceRef = useRef(null);
+    const handleKeyPressRef = useRef(null);
 
-        // GCD timer callbacks
-        const gcd = gcdRef.current;
-        gcd.onTick(({ progress, remaining }) => {
-            setGcdProgress(progress);
-            setGcdRemaining(remaining + 's');
+    // ---- Engine & GCD init ----
+    useEffect(() => {
+        const engine = new RotationEngine();
+        const gcd = new GCDTimer();
+        engineRef.current = engine;
+        gcdRef.current = gcd;
+
+        gcd.onTick(({ progress: p, remaining: r }) => {
+            setGcdProgress(p);
+            setGcdRemaining(r + 's');
         });
+
         gcd.onComplete(() => {
-            setGcdState('complete');
+            setGcdState(s => s === 'running' ? 'complete' : s);
             if (gcdTimeoutRef.current) clearTimeout(gcdTimeoutRef.current);
             gcdTimeoutRef.current = setTimeout(() => {
-                setGcdState(current => current === 'complete' ? 'idle' : current);
+                setGcdState(s => s === 'complete' ? 'idle' : s);
             }, 300);
             setGcdProgress(0);
             setGcdRemaining('');
 
-            // Check for pre-input
+            // Pre-input
             if (preInputRef.current) {
-                const savedKey = preInputRef.current;
+                const key = preInputRef.current;
                 preInputRef.current = null;
-                handleKeyPressRef.current?.(savedKey);
+                handleKeyPressRef.current?.(key);
             }
         });
 
         return () => {
             gcd.removeAllListeners();
-            if (passiveTimerRef.current) clearTimeout(passiveTimerRef.current);
-            if (errorTimeoutRef.current) clearTimeout(errorTimeoutRef.current);
-            if (gcdTimeoutRef.current) clearTimeout(gcdTimeoutRef.current);
-            if (mouseLeaveTimeoutRef.current) clearTimeout(mouseLeaveTimeoutRef.current);
+            clearTimeout(passiveTimerRef.current);
+            clearTimeout(errorTimeoutRef.current);
+            clearTimeout(gcdTimeoutRef.current);
+            clearTimeout(mouseLeaveTimeoutRef.current);
         };
     }, []);
 
-    // ========== LOAD INITIAL DATA ==========
+    // ---- Load initial data ----
     useEffect(() => {
         let cancelled = false;
-        const load = async () => {
+        (async () => {
             try {
                 const [ab, rots, sets] = await Promise.all([
                     api.loadAbilities(), api.loadRotations(), api.loadSettings(),
@@ -110,138 +106,112 @@ export default function Overlay() {
                 const safeRots = rots || [];
                 setAbilities(safeAb);
                 setRotations(safeRots);
+                rotationsRef.current = safeRots;
                 setSettings(sets);
 
                 // Restore last rotation
                 if (sets?.lastRotation && safeRots.length) {
                     const last = safeRots.find(r => r.id === sets.lastRotation);
-                    if (last) {
-                        selectRotationInternal(last, safeAb, sets);
-                    }
+                    if (last) selectRotationInternal(last, safeAb, sets);
                 }
             } catch (err) {
-                console.error('[Overlay] Failed to load initial data:', err);
+                console.error('[Overlay] Failed to load:', err);
             }
-        };
-        load();
+        })();
 
-        // Inicializa com mouse invisível (clicks passam reto pelo overlay)
-        if (api && api.setIgnoreMouseEvents) {
-            api.setIgnoreMouseEvents(true);
-        }
+        // Initial mouse pass-through
+        api?.setIgnoreMouseEvents?.(true);
 
         return () => { cancelled = true; };
     }, []);
 
-    // ========== IPC LISTENERS ==========
+    // ---- IPC listeners ----
     useEffect(() => {
         const cleanups = [
-            api.onSettingsChanged((data) => setSettings(data)),
-            api.onAbilitiesChanged((data) => {
+            api.onSettingsChanged(data => setSettings(data)),
+            api.onAbilitiesChanged(data => {
                 setAbilities(data);
-                iconCacheRef.current = {}; // Sync
-                setIconCache({}); // Invalidate icon cache
+                iconCacheRef.current = {};
+                setIconCache({});
             }),
-            api.onRotationsChanged((data) => setRotations(data)),
+            api.onRotationsChanged(data => {
+                setRotations(data);
+                rotationsRef.current = data;
+            }),
+            api.onRotationSelected(({ rotationId }) => {
+                // Find rotation from current list and select it
+                const rots = rotationsRef.current;
+                const rot = rots.find(r => r.id === rotationId);
+                if (rot) selectRotationInternal(rot, abilitiesRef.current, settingsRef.current);
+            }),
         ];
-        return () => cleanups.forEach(fn => fn && fn());
+        return () => cleanups.forEach(fn => fn?.());
     }, []);
 
-    // ========== KEY PRESS LISTENER ==========
+    // ---- Key press listener ----
     useEffect(() => {
-        const cleanup = api.onKeyPressed(({ key }) => {
-            if (completedRef.current) return;
-            handleKeyPressRef.current?.(key);
+        return api.onKeyPressed(({ key }) => {
+            if (!completedRef.current) handleKeyPressRef.current?.(key);
         });
-        return cleanup;
     }, []);
 
-    // ========== REAL-TIME KEYBINDS SYNC ==========
+    // ---- Keybinds sync ----
     useEffect(() => {
         if (isTracking && engineRef.current) {
             registerKeysInternal(engineRef.current, abilities);
         }
     }, [abilities, isTracking]);
 
-    // ========== ICON RESOLVER ==========
-    const resolveIcon = useCallback((abilityId) => {
-        if (!abilityId) return;
-
-        // 1. Sync evaluation (Instant, outside React state)
-        if (iconCacheRef.current[abilityId] !== undefined) return;
-        if (iconLoadingRef.current.has(abilityId)) return;
-
-        iconLoadingRef.current.add(abilityId);
-        iconCacheRef.current[abilityId] = null; // Save placeholder sync
-        setIconCache(c => ({ ...c, [abilityId]: null }));
-
-        // 2. Async fetch
-        api.getIconPath(abilityId).then(url => {
-            iconLoadingRef.current.delete(abilityId);
-            iconCacheRef.current[abilityId] = url; // Save URL sync
-            setIconCache(c => c[abilityId] === url ? c : { ...c, [abilityId]: url });
-        }).catch(() => {
-            iconLoadingRef.current.delete(abilityId);
-        });
-    }, []);
-
+    // ---- Icon resolver ----
     const preloadIcons = useCallback((steps) => {
         if (!steps) return;
-        const allSkills = steps.flatMap(s => s?.skills || []);
-
-        // 1. Identify synchronously
         const fetchIds = [];
-        allSkills.forEach(s => {
-            if (s.id && iconCacheRef.current[s.id] === undefined && !iconLoadingRef.current.has(s.id)) {
-                iconLoadingRef.current.add(s.id);
-                iconCacheRef.current[s.id] = null;
-                fetchIds.push(s.id);
+        for (const step of steps) {
+            for (const s of (step?.skills || [])) {
+                if (s.id && iconCacheRef.current[s.id] === undefined && !iconLoadingRef.current.has(s.id)) {
+                    iconLoadingRef.current.add(s.id);
+                    iconCacheRef.current[s.id] = null;
+                    fetchIds.push(s.id);
+                }
             }
+        }
+        if (fetchIds.length === 0) return;
+
+        setIconCache(c => {
+            const n = { ...c };
+            fetchIds.forEach(id => n[id] = null);
+            return n;
         });
 
-        if (fetchIds.length > 0) {
-            // Update react domain just once
-            setIconCache(c => {
-                const n = { ...c };
-                fetchIds.forEach(id => n[id] = null);
-                return n;
-            });
-
-            // 2. Perform IO fetches Outside setState
-            fetchIds.forEach(id => {
-                api.getIconPath(id).then(url => {
-                    iconLoadingRef.current.delete(id);
-                    iconCacheRef.current[id] = url;
-                    setIconCache(c => c[id] === url ? c : { ...c, [id]: url });
-                }).catch(() => {
-                    iconLoadingRef.current.delete(id);
-                });
+        for (const id of fetchIds) {
+            api.getIconPath(id).then(url => {
+                iconLoadingRef.current.delete(id);
+                iconCacheRef.current[id] = url;
+                setIconCache(c => c[id] === url ? c : { ...c, [id]: url });
+            }).catch(() => {
+                iconLoadingRef.current.delete(id);
             });
         }
     }, []);
 
-    // ========== LÓGICA DO MOUSE (Hover Depth Fix) ==========
+    // ---- Mouse pass-through ----
     const handleMouseEnter = useCallback(() => {
-        if (mouseLeaveTimeoutRef.current) clearTimeout(mouseLeaveTimeoutRef.current);
+        clearTimeout(mouseLeaveTimeoutRef.current);
         mouseDepthRef.current += 1;
-        if (mouseDepthRef.current === 1) {
-            api?.setIgnoreMouseEvents?.(false);
-        }
+        if (mouseDepthRef.current === 1) api?.setIgnoreMouseEvents?.(false);
     }, []);
 
     const handleMouseLeave = useCallback(() => {
         mouseDepthRef.current = Math.max(0, mouseDepthRef.current - 1);
         if (mouseDepthRef.current === 0) {
-            // Buffer time to allow window drag start without closing events
-            if (mouseLeaveTimeoutRef.current) clearTimeout(mouseLeaveTimeoutRef.current);
+            clearTimeout(mouseLeaveTimeoutRef.current);
             mouseLeaveTimeoutRef.current = setTimeout(() => {
                 api?.setIgnoreMouseEvents?.(true);
             }, 400);
         }
     }, []);
 
-    // ========== INTERNAL FUNCTIONS (use refs, no stale closures) ==========
-
+    // ---- Internal functions (use refs) ----
     function updateViewFromEngine() {
         const engine = engineRef.current;
         if (!engine) return;
@@ -249,38 +219,35 @@ export default function Overlay() {
         const nextCount = settingsRef.current?.overlay?.nextSlotsCount || 4;
         const step = engine.getCurrentStep();
         const next = engine.getNextSteps(nextCount);
-        const prog = engine.getProgress();
-        const ph = engine.getCurrentPhase();
 
         setCurrentStep(step);
         setNextSteps(next);
-        setProgress(prog);
-        setPhase(ph);
+        setProgress(engine.getProgress());
+        setPhase(engine.getCurrentPhase());
 
-        // Preload icons
-        const allSteps = [step, ...next].filter(Boolean);
-        preloadIcons(allSteps);
+        // Check if current step is passive
+        if (step) {
+            const abs = abilitiesRef.current;
+            const allPassive = (step.skills || []).every(s => abs[s.id]?.isPassive);
+            setIsCurrentPassive(allPassive || !!step.passive);
+        } else {
+            setIsCurrentPassive(false);
+        }
 
-        // Check auto-advance for passive skills
+        preloadIcons([step, ...next].filter(Boolean));
         checkAutoAdvanceRef.current?.(engine);
     }
     updateViewRef.current = updateViewFromEngine;
 
     function checkAutoAdvance(engine) {
-        if (passiveTimerRef.current) {
-            clearTimeout(passiveTimerRef.current);
-            passiveTimerRef.current = null;
-        }
+        clearTimeout(passiveTimerRef.current);
+        passiveTimerRef.current = null;
 
         const step = engine.getCurrentStep();
         if (!step) return;
 
-        const skills = step.skills || [];
         const abs = abilitiesRef.current;
-        const allPassive = skills.every(s => {
-            const ab = abs[s.id];
-            return ab?.isPassive;
-        });
+        const allPassive = (step.skills || []).every(s => abs[s.id]?.isPassive);
 
         if (allPassive || step.passive) {
             const gcd = gcdRef.current;
@@ -307,10 +274,7 @@ export default function Overlay() {
         setActiveRotation(rotation);
         setCompleted(false);
         completedRef.current = false;
-        setShowDropdown(false);
-        setDropdownSearch('');
 
-        // Engine callbacks com Ref (Mata Stale Closures totalmente)
         engine.onAdvance(() => updateViewRef.current?.());
         engine.onPhaseComplete(() => { });
         engine.onRotationComplete(() => {
@@ -324,31 +288,28 @@ export default function Overlay() {
         registerKeysInternal(engine, abilitiesMap || abilitiesRef.current);
         setIsTracking(true);
 
-        // Save as last rotation
         const s = { ...(settingsObj || settingsRef.current || {}), lastRotation: rotation.id };
         api.saveSettings(s);
     }
 
     function registerKeysInternal(engine, abilitiesMap) {
         const keyMap = {};
-        const phases = engine.phases || [];
-        for (const phase of phases) {
+        for (const phase of (engine.phases || [])) {
             for (const step of (phase.steps || [])) {
                 for (const skill of (step.skills || [])) {
                     const ab = abilitiesMap[skill.id];
-                    if (ab?.key?.base) {
-                        keyMap[skill.id] = ab.key;
-                    }
+                    if (ab?.key?.base) keyMap[skill.id] = ab.key;
                 }
             }
         }
         api.registerRotationKeys(keyMap);
     }
 
+    // ---- Key press handler ----
     const handleKeyPressInternal = useCallback((key) => {
         try {
             const now = Date.now();
-            if (now - lastKeyPressRef.current < 150) return; // Anti-spam nativo
+            if (now - lastKeyPressRef.current < 150) return;
             lastKeyPressRef.current = now;
 
             const engine = engineRef.current;
@@ -358,18 +319,15 @@ export default function Overlay() {
             const step = engine.getCurrentStep();
             if (!step) return;
 
-            // Check if GCD is ready
             if (!gcd.isReady()) {
                 preInputRef.current = key;
                 return;
             }
 
-            // Check if key matches expected
-            const expectedSkills = step.skills || [];
             const abs = abilitiesRef.current;
             let matched = false;
 
-            for (const skill of expectedSkills) {
+            for (const skill of (step.skills || [])) {
                 const ab = abs[skill.id];
                 if (!ab?.key?.base) continue;
                 const mods = (ab.key.modifiers || []).map(m => m.toLowerCase());
@@ -379,47 +337,36 @@ export default function Overlay() {
                 if (mods.includes('alt')) parts.push('alt');
                 if (mods.includes('meta')) parts.push('meta');
                 parts.push(ab.key.base.toLowerCase());
-                if (parts.join('+') === key) {
-                    matched = true;
-                    break;
-                }
+                if (parts.join('+') === key) { matched = true; break; }
             }
 
             if (matched) {
-                // Clear passive timer
-                if (passiveTimerRef.current) {
-                    clearTimeout(passiveTimerRef.current);
-                    passiveTimerRef.current = null;
-                }
-                // Correct key — advance
+                clearTimeout(passiveTimerRef.current);
+                passiveTimerRef.current = null;
                 gcd.reset();
                 gcd.start();
                 setGcdState('running');
                 engine.advance();
                 updateViewRef.current?.();
             } else {
-                // Wrong key
                 const s = settingsRef.current;
-                const flashEnabled = s?.overlay?.flashOnError === true;
-                if (flashEnabled) {
-                    setGcdState('error-key');
-                }
+                if (s?.overlay?.flashOnError) setGcdState('error-key');
 
-                const correctSkill = expectedSkills[0];
+                const correctSkill = (step.skills || [])[0];
                 const ab = abs[correctSkill?.id];
                 const correctKey = ab?.key?.base ? formatKeyDisplay(ab.key) : '?';
                 setErrorMsg(`✗ ${key.toUpperCase()} — Aperte ${correctKey}`);
 
-                if (errorTimeoutRef.current) clearTimeout(errorTimeoutRef.current);
+                clearTimeout(errorTimeoutRef.current);
                 errorTimeoutRef.current = setTimeout(() => {
                     setErrorMsg(null);
-                    if (flashEnabled) {
+                    if (s?.overlay?.flashOnError) {
                         setGcdState(gcdRef.current?.isReady() ? 'idle' : 'running');
                     }
-                }, 1000); // reduced timeout 
+                }, 1000);
             }
         } catch (err) {
-            console.error('[React] Error in key handler:', err);
+            console.error('[Overlay] Key handler error:', err);
         }
     }, []);
 
@@ -427,8 +374,7 @@ export default function Overlay() {
         handleKeyPressRef.current = handleKeyPressInternal;
     }, [handleKeyPressInternal]);
 
-    // ========== WRAPPER FUNCTIONS (for JSX event handlers) ==========
-
+    // ---- Public actions ----
     const selectRotation = useCallback((rotation) => {
         selectRotationInternal(rotation, abilitiesRef.current, settingsRef.current);
     }, []);
@@ -441,14 +387,14 @@ export default function Overlay() {
         engine.resetAll();
         gcd.reset();
 
-        if (passiveTimerRef.current) clearTimeout(passiveTimerRef.current);
+        clearTimeout(passiveTimerRef.current);
+        clearTimeout(errorTimeoutRef.current);
+        clearTimeout(gcdTimeoutRef.current);
         passiveTimerRef.current = null;
-        if (errorTimeoutRef.current) clearTimeout(errorTimeoutRef.current);
         errorTimeoutRef.current = null;
-        if (gcdTimeoutRef.current) clearTimeout(gcdTimeoutRef.current);
         gcdTimeoutRef.current = null;
-
         preInputRef.current = null;
+
         setCompleted(false);
         completedRef.current = false;
         setGcdState('idle');
@@ -466,63 +412,53 @@ export default function Overlay() {
 
         engine.setPhaseByIndex(phaseIndex);
         gcd.reset();
-        if (passiveTimerRef.current) {
-            clearTimeout(passiveTimerRef.current);
-            passiveTimerRef.current = null;
-        }
+        clearTimeout(passiveTimerRef.current);
+        passiveTimerRef.current = null;
         setGcdState('idle');
         setGcdProgress(0);
         updateViewRef.current?.();
     }, []);
 
-    // Format key for display
-    const formatKeyDisplay = (keyObj) => {
-        if (!keyObj?.base) return '';
-        const parts = [];
-        const mods = keyObj.modifiers || [];
-        if (mods.includes('Ctrl') || mods.includes('Control')) parts.push('Ctrl');
-        if (mods.includes('Shift')) parts.push('Shift');
-        if (mods.includes('Alt')) parts.push('Alt');
-        parts.push(keyObj.base.toUpperCase());
-        return parts.join('+');
-    };
-
-    // Get full ability from ref
     const getAbility = useCallback((skillRef) => {
         if (!skillRef) return null;
         return abilities[skillRef.id] || { id: skillRef.id, name: skillRef.name || skillRef.id, style: 'util' };
     }, [abilities]);
 
-    const getStyleColor = (style) => STYLE_COLORS[style] || 'var(--util)';
+    return {
+        // State
+        settings, activeRotation,
+        currentStep, nextSteps, phase,
+        gcdProgress, gcdState, gcdRemaining, isCurrentPassive,
+        isTracking, errorMsg, completed, iconCache,
+        engineRef,
+        // Actions
+        resetAll, changePhase, getAbility,
+        handleMouseEnter, handleMouseLeave,
+    };
+}
 
-    // Group rotations for dropdown
-    const groupedRotations = useMemo(() => {
-        const groups = {};
-        const filtered = rotations.filter(r =>
-            !dropdownSearch || r.name?.toLowerCase().includes(dropdownSearch.toLowerCase())
-        );
-        filtered.forEach(rot => {
-            const group = rot.bossGroup || 'Outras';
-            if (!groups[group]) groups[group] = [];
-            groups[group].push(rot);
-        });
-        return groups;
-    }, [rotations, dropdownSearch]);
+// ========== OVERLAY COMPONENT ==========
+export default function Overlay() {
+    const {
+        settings, activeRotation,
+        currentStep, nextSteps, phase,
+        gcdProgress, gcdState, gcdRemaining, isCurrentPassive,
+        isTracking, errorMsg, completed, iconCache,
+        engineRef,
+        resetAll, changePhase, getAbility,
+        handleMouseEnter, handleMouseLeave,
+    } = useOverlayEngine();
 
     return (
         <div className="overlay-container">
-            {/* TITLEBAR */}
-            <div
-                className="overlay-titlebar"
-                onMouseEnter={handleMouseEnter}
-                onMouseLeave={handleMouseLeave}
-            >
+            {/* TITLEBAR — entire bar is draggable */}
+            <div className="overlay-titlebar" onMouseEnter={handleMouseEnter} onMouseLeave={handleMouseLeave}>
                 <div className="titlebar-left">
                     <span className="titlebar-icon">⚔</span>
                     <span className="titlebar-brand">RS3 ROTATION</span>
                 </div>
 
-                <div className="titlebar-center" onClick={() => setShowDropdown(!showDropdown)}>
+                <div className="titlebar-center">
                     {activeRotation ? (
                         <span className="titlebar-rotation-name">
                             {activeRotation.name}
@@ -533,7 +469,7 @@ export default function Overlay() {
                             )}
                         </span>
                     ) : (
-                        <span className="titlebar-placeholder">▼ Selecione uma rotação</span>
+                        <span className="titlebar-placeholder">Abra as configurações para selecionar</span>
                     )}
                 </div>
 
@@ -545,94 +481,28 @@ export default function Overlay() {
                 </div>
             </div>
 
-            {/* DROPDOWN DE ROTAÇÕES */}
-            {showDropdown && (
-                <div
-                    className="rotation-dropdown-overlay"
-                    onClick={() => setShowDropdown(false)}
-                    onMouseEnter={handleMouseEnter}
-                    onMouseLeave={handleMouseLeave}
-                >
-                    <div className="rotation-dropdown" onClick={e => e.stopPropagation()}>
-                        <div className="dropdown-header">
-                            <input
-                                className="dropdown-search"
-                                value={dropdownSearch}
-                                onChange={e => setDropdownSearch(e.target.value)}
-                                placeholder="🔍 Buscar rotação..."
-                                autoFocus
-                            />
-                        </div>
-                        <div className="dropdown-list">
-                            {Object.keys(groupedRotations).length === 0 ? (
-                                <div className="dropdown-empty">Nenhuma rotação encontrada</div>
-                            ) : (
-                                Object.entries(groupedRotations).map(([group, rots]) => (
-                                    <div key={group} className="dropdown-group">
-                                        <div className="dropdown-group-title">{group}</div>
-                                        {rots.map(rot => (
-                                            <div
-                                                key={rot.id}
-                                                className={`dropdown-item ${activeRotation?.id === rot.id ? 'active' : ''}`}
-                                                onClick={() => selectRotation(rot)}
-                                            >
-                                                <div className="dropdown-item-left">
-                                                    <div className="dropdown-item-dot" style={{ background: getStyleColor(rot.style) }} />
-                                                    <span className="dropdown-item-name">{rot.name}</span>
-                                                </div>
-                                                <div className="dropdown-item-right">
-                                                    <span className="dropdown-item-count">
-                                                        {(rot.phases || []).reduce((s, p) => s + (p.steps?.length || 0), 0)} skills
-                                                    </span>
-                                                    <span className="dropdown-item-style" style={{ color: getStyleColor(rot.style) }}>
-                                                        {rot.style}
-                                                    </span>
-                                                </div>
-                                            </div>
-                                        ))}
-                                    </div>
-                                ))
-                            )}
-                        </div>
-                    </div>
-                </div>
-            )}
-
-            {/* CONTEÚDO PRINCIPAL */}
+            {/* CONTENT */}
             <div className="overlay-content">
                 {!activeRotation ? (
-                    <div
-                        className="overlay-empty"
-                        onMouseEnter={handleMouseEnter}
-                        onMouseLeave={handleMouseLeave}
-                    >
+                    <div className="overlay-empty" onMouseEnter={handleMouseEnter} onMouseLeave={handleMouseLeave}>
                         <div className="empty-icon">⚔️</div>
-                        <div className="empty-text">SELECIONE UM BOSS PARA INICIAR</div>
-                        <button className="empty-btn" onClick={() => setShowDropdown(true)}>
-                            Escolher Boss / Rotação
+                        <div className="empty-text">USE UMA ROTAÇÃO NAS CONFIGURAÇÕES</div>
+                        <button className="empty-btn" onClick={() => api.openSettings()}>
+                            ⚙ Abrir Configurações
                         </button>
                     </div>
                 ) : completed ? (
-                    <div
-                        className="overlay-completed"
-                        onMouseEnter={handleMouseEnter}
-                        onMouseLeave={handleMouseLeave}
-                    >
+                    <div className="overlay-completed" onMouseEnter={handleMouseEnter} onMouseLeave={handleMouseLeave}>
                         <div className="completed-icon">✅</div>
                         <div className="completed-text">Completo!</div>
                         <div className="completed-sub">Rotação finalizada</div>
                         <button className="completed-btn" onClick={resetAll}>↺ Reiniciar</button>
                     </div>
                 ) : (
-                    <div
-                        className="overlay-active"
-                        onMouseEnter={handleMouseEnter}
-                        onMouseLeave={handleMouseLeave}
-                    >
-                        {/* Skill Track */}
+                    <div className="overlay-active" onMouseEnter={handleMouseEnter} onMouseLeave={handleMouseLeave}>
                         <div className="skills-track">
                             {/* Phase Badge */}
-                            {phase && engineRef.current && engineRef.current.phases.length > 1 && (
+                            {phase && engineRef.current?.phases.length > 1 && (
                                 <PhaseBadge
                                     phase={phase}
                                     phaseIndex={engineRef.current.currentPhaseIndex}
@@ -644,13 +514,11 @@ export default function Overlay() {
                             {/* Current slot */}
                             {currentStep && (
                                 <AbilitySlot
-                                    step={currentStep}
-                                    variant="current"
-                                    getAbility={getAbility}
-                                    getStyleColor={getStyleColor}
+                                    step={currentStep} variant="current"
+                                    getAbility={getAbility} getStyleColor={getStyleColor}
                                     iconCache={iconCache}
                                     showName={settings?.overlay?.showSkillNames !== false}
-                                    showKeybind={true}
+                                    showKeybind
                                 />
                             )}
 
@@ -659,18 +527,14 @@ export default function Overlay() {
                                 <React.Fragment key={i}>
                                     <span className="slot-arrow">›</span>
                                     <AbilitySlot
-                                        step={step}
-                                        variant={`next${i + 1}`}
-                                        getAbility={getAbility}
-                                        getStyleColor={getStyleColor}
-                                        iconCache={iconCache}
-                                        showName={false}
-                                        showKeybind={true}
+                                        step={step} variant={`next${i + 1}`}
+                                        getAbility={getAbility} getStyleColor={getStyleColor}
+                                        iconCache={iconCache} showName={false} showKeybind
                                     />
                                 </React.Fragment>
                             ))}
 
-                            {/* Step note */}
+                            {/* Note */}
                             {currentStep?.note && (
                                 <span className="step-note" title={currentStep.note}>📝</span>
                             )}
@@ -681,17 +545,11 @@ export default function Overlay() {
 
             {/* GCD BAR */}
             {activeRotation && !completed && (
-                <GCDBar
-                    progress={gcdProgress}
-                    state={gcdState}
-                    remaining={gcdRemaining}
-                />
+                <GCDBar progress={gcdProgress} state={gcdState} remaining={gcdRemaining} isPassive={isCurrentPassive} />
             )}
 
-            {/* ERRO MSG */}
-            {errorMsg && (
-                <div className="error-message">{errorMsg}</div>
-            )}
+            {/* ERROR MSG */}
+            {errorMsg && <div className="error-message">{errorMsg}</div>}
 
             {/* TRACKING DOT */}
             <div className={`tracking-indicator ${isTracking ? 'active' : ''}`} />

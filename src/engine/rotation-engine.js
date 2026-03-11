@@ -1,5 +1,5 @@
 /**
- * RotationEngine — Gerencia a lógica de rotação com suporte a fases
+ * RotationEngine — Manages rotation logic with phase support
  */
 export default class RotationEngine {
     constructor() {
@@ -16,33 +16,34 @@ export default class RotationEngine {
     }
 
     /**
-     * Carrega dados de rotação
-     * @param {Object} rotationData - { name, style, phases: [{ id, name, steps: [{skills, note, passive}] }] }
+     * Loads rotation data
+     * @param {Object} data - { name, style, phases: [{ id, name, steps: [{skills, note, passive}] }] }
      */
-    load(rotationData) {
-        this.rotationData = rotationData;
-        this.phases = rotationData?.phases || [];
-        // Compatibilidade: se não tiver fases, usar steps direto como fase única
-        if (this.phases.length === 0 && rotationData?.steps) {
-            this.phases = [{ id: 'default', name: 'Rotação', steps: rotationData.steps }];
+    load(data) {
+        this.rotationData = data;
+        this.phases = data?.phases || [];
+
+        // Compat: no phases, use steps as single phase
+        if (this.phases.length === 0 && data?.steps) {
+            this.phases = [{ id: 'default', name: 'Rotação', steps: data.steps }];
         }
-        // Compatibilidade: se for array legacy (rotation = [{id, name}...])
-        if (Array.isArray(rotationData?.rotation)) {
+
+        // Compat: legacy rotation array
+        if (Array.isArray(data?.rotation)) {
             this.phases = [{
                 id: 'default',
                 name: 'Rotação',
-                steps: rotationData.rotation.map(skill => ({
-                    skills: [skill],
-                    note: '',
-                    passive: false,
+                steps: data.rotation.map(skill => ({
+                    skills: [skill], note: '', passive: false,
                 })),
             }];
         }
+
         this.currentPhaseIndex = 0;
         this.currentStepIndex = 0;
     }
 
-    /** Muda a fase ativa */
+    /** Set active phase by ID */
     setPhase(phaseId) {
         const idx = this.phases.findIndex(p => p.id === phaseId);
         if (idx !== -1) {
@@ -51,7 +52,7 @@ export default class RotationEngine {
         }
     }
 
-    /** Muda a fase pelo índice */
+    /** Set active phase by index */
     setPhaseByIndex(index) {
         if (index >= 0 && index < this.phases.length) {
             this.currentPhaseIndex = index;
@@ -59,46 +60,39 @@ export default class RotationEngine {
         }
     }
 
-    /** Retorna a fase atual */
+    /** Get current phase object */
     getCurrentPhase() {
         return this.phases[this.currentPhaseIndex] || null;
     }
 
-    /** Retorna todos os steps da fase atual */
+    /** Get all steps in current phase */
     getPhaseSteps() {
-        const phase = this.getCurrentPhase();
-        return phase?.steps || [];
+        return this.getCurrentPhase()?.steps || [];
     }
 
-    /** Retorna o step atual */
+    /** Get current step */
     getCurrentStep() {
-        const steps = this.getPhaseSteps();
-        return steps[this.currentStepIndex] || null;
+        return this.getPhaseSteps()[this.currentStepIndex] || null;
     }
 
-    /** Retorna os próximos N steps */
+    /** Get next N steps */
     getNextSteps(n = 3) {
         const steps = this.getPhaseSteps();
         const result = [];
         for (let i = 1; i <= n; i++) {
             const idx = this.currentStepIndex + i;
-            if (idx < steps.length) {
-                result.push(steps[idx]);
-            }
+            if (idx < steps.length) result.push(steps[idx]);
         }
         return result;
     }
 
-    /** Retorna o step anterior (para slot 'done') */
+    /** Get previous step */
     getPreviousStep() {
         const steps = this.getPhaseSteps();
-        if (this.currentStepIndex > 0) {
-            return steps[this.currentStepIndex - 1];
-        }
-        return null;
+        return this.currentStepIndex > 0 ? steps[this.currentStepIndex - 1] : null;
     }
 
-    /** Avança para o próximo step */
+    /** Advance to next step */
     advance() {
         const steps = this.getPhaseSteps();
         if (this.currentStepIndex < steps.length - 1) {
@@ -106,10 +100,11 @@ export default class RotationEngine {
             this._emit('advance', this.getCurrentStep());
             return true;
         }
-        // Fase completa
+
+        // Phase complete
         this._emit('phaseComplete', this.getCurrentPhase());
 
-        // Tentar avançar para próxima fase
+        // Try next phase
         if (this.currentPhaseIndex < this.phases.length - 1) {
             this.currentPhaseIndex++;
             this.currentStepIndex = 0;
@@ -117,34 +112,33 @@ export default class RotationEngine {
             return true;
         }
 
-        // Rotação completa
+        // Rotation complete
         this._emit('rotationComplete');
         return false;
     }
 
-    /** Volta ao início da fase atual */
+    /** Reset current phase to step 0 */
     reset() {
         this.currentStepIndex = 0;
     }
 
-    /** Volta à primeira fase, step 0 */
+    /** Reset to first phase, step 0 */
     resetAll() {
         this.currentPhaseIndex = 0;
         this.currentStepIndex = 0;
     }
 
-    /** Verifica se a fase atual está completa */
+    /** Check if current phase is complete */
     isPhaseComplete() {
-        const steps = this.getPhaseSteps();
-        return this.currentStepIndex >= steps.length - 1;
+        return this.currentStepIndex >= this.getPhaseSteps().length - 1;
     }
 
-    /** Verifica se a rotação inteira está completa */
+    /** Check if entire rotation is complete */
     isRotationComplete() {
         return this.isPhaseComplete() && this.currentPhaseIndex >= this.phases.length - 1;
     }
 
-    /** Retorna informações de progresso */
+    /** Get progress info */
     getProgress() {
         const steps = this.getPhaseSteps();
         return {
@@ -156,12 +150,11 @@ export default class RotationEngine {
         };
     }
 
-    // --- Eventos ---
+    // --- Events ---
     onAdvance(fn) { this._callbacks.advance.push(fn); }
     onPhaseComplete(fn) { this._callbacks.phaseComplete.push(fn); }
     onRotationComplete(fn) { this._callbacks.rotationComplete.push(fn); }
     onError(fn) { this._callbacks.error.push(fn); }
-
     emitError(data) { this._emit('error', data); }
 
     removeAllListeners() {

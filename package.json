@@ -1,13 +1,14 @@
 {
-  "name": "rs3-pvm-rotation",
+  "name": "rs3-rotation-overlay",
   "version": "2.0.0",
-  "description": "RS3 PvM Rotation Overlay - Real-time skill rotation tracker",
+  "description": "RS3 PvM Rotation Overlay - Real-time skill rotation tracker for RuneScape 3",
   "main": "electron/main.js",
   "scripts": {
     "dev": "concurrently \"vite\" \"wait-on http://localhost:5173 && electron .\"",
     "build": "vite build",
     "start": "electron .",
-    "package": "vite build && electron-packager . \"RS3 Rotation\" --platform=win32 --arch=x64 --icon=assets/icon.png --out=dist --overwrite --ignore=\"src|node_modules/.vite\""
+    "package": "vite build && electron-packager . \"RS3 Rotation\" --platform=win32 --arch=x64 --icon=assets/icon.png --out=dist --overwrite --ignore=\"src|node_modules/.vite\"",
+    "dist": "vite build && electron-builder --win"
   },
   "keywords": [
     "runescape",
@@ -22,6 +23,7 @@
     "@vitejs/plugin-react": "^4.2.1",
     "concurrently": "^8.2.2",
     "electron": "^28.3.3",
+    "electron-builder": "^25.1.8",
     "electron-packager": "^17.1.2",
     "vite": "^5.4.0",
     "wait-on": "^7.2.0"
@@ -30,9 +32,45 @@
     "@dnd-kit/core": "^6.3.1",
     "@dnd-kit/sortable": "^10.0.0",
     "@dnd-kit/utilities": "^3.2.2",
-    "lodash": "^4.17.23",
     "react": "^18.2.0",
     "react-dom": "^18.2.0",
     "uiohook-napi": "^1.5.4"
+  },
+  "build": {
+    "appId": "com.rs3overlay.rotation",
+    "productName": "RS3 Rotation Overlay",
+    "directories": {
+      "output": "release"
+    },
+    "files": [
+      "electron/**/*",
+      "dist-vite/**/*",
+      "data/**/*",
+      "assets/**/*",
+      "node_modules/**/*",
+      "package.json"
+    ],
+    "win": {
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
+      "icon": "assets/icon.ico"
+    },
+    "nsis": {
+      "oneClick": true,
+      "perMachine": false,
+      "allowToChangeInstallationDirectory": false,
+      "installerIcon": "assets/icon.ico",
+      "uninstallerIcon": "assets/icon.ico",
+      "installerHeaderIcon": "assets/icon.ico",
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "shortcutName": "RS3 Rotation Overlay"
+    }
   }
 }

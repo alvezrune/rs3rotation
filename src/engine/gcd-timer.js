@@ -1,20 +1,17 @@
 /**
- * GCDTimer — Gerencia o Global Cooldown timer de 1.8s (3 ticks RS3)
+ * GCDTimer — Global Cooldown timer of 1.8s (3 RS3 ticks)
  */
 export default class GCDTimer {
     constructor(duration = 1800) {
-        this.duration = duration; // ms
+        this.duration = duration;
         this._startTime = 0;
         this._running = false;
         this._completed = false;
         this._rafId = null;
-        this._callbacks = {
-            complete: [],
-            tick: [],
-        };
+        this._callbacks = { complete: [], tick: [] };
     }
 
-    /** Inicia o timer */
+    /** Start the timer */
     start() {
         if (this._running) return;
         this._running = true;
@@ -23,7 +20,7 @@ export default class GCDTimer {
         this._tick();
     }
 
-    /** Para sem completar */
+    /** Stop without completing */
     stop() {
         this._running = false;
         if (this._rafId) {
@@ -32,7 +29,7 @@ export default class GCDTimer {
         }
     }
 
-    /** Reinicia do zero */
+    /** Reset to zero */
     reset() {
         this.stop();
         this._completed = false;
@@ -40,27 +37,18 @@ export default class GCDTimer {
         this._emit('tick', { progress: 0, remaining: this.duration / 1000 });
     }
 
-    /** True se GCD completou */
+    /** True if GCD is ready (not running and completed or never started) */
     isReady() {
         return !this._running && (this._completed || this._startTime === 0);
     }
 
-    /** Progresso de 0.0 a 1.0 */
+    /** Progress from 0.0 to 1.0 */
     getProgress() {
         if (!this._running) return this._completed ? 1 : 0;
-        const elapsed = performance.now() - this._startTime;
-        return Math.min(1, elapsed / this.duration);
+        return Math.min(1, (performance.now() - this._startTime) / this.duration);
     }
 
-    /** Tempo restante como string "1.2s" */
-    getRemaining() {
-        if (!this._running) return this._completed ? '0.0s' : `${(this.duration / 1000).toFixed(1)}s`;
-        const elapsed = performance.now() - this._startTime;
-        const remaining = Math.max(0, this.duration - elapsed);
-        return `${(remaining / 1000).toFixed(1)}s`;
-    }
-
-    /** Internal — animation frame loop */
+    /** Internal animation frame loop */
     _tick() {
         if (!this._running) return;
 
@@ -80,7 +68,7 @@ export default class GCDTimer {
         this._rafId = requestAnimationFrame(() => this._tick());
     }
 
-    // --- Eventos ---
+    // --- Events ---
     onComplete(fn) { this._callbacks.complete.push(fn); }
     onTick(fn) { this._callbacks.tick.push(fn); }
 

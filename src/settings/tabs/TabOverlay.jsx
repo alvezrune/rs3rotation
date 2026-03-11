@@ -9,26 +9,17 @@ export default function TabOverlay({ settings, saveSettings }) {
     const sounds = settings.sounds || {};
 
     const update = (key, value) => {
-        const updated = {
-            ...settings,
-            overlay: { ...settings.overlay, [key]: value },
-        };
-        saveSettings(updated);
-        // Atualizar opacidade em tempo real
+        saveSettings({ ...settings, overlay: { ...settings.overlay, [key]: value } });
         if (key === 'opacity') api.setOpacity(value);
     };
 
     const updateSound = (key, value) => {
-        const updated = {
-            ...settings,
-            sounds: { ...settings.sounds, [key]: value },
-        };
-        saveSettings(updated);
+        saveSettings({ ...settings, sounds: { ...settings.sounds, [key]: value } });
     };
 
     return (
         <div className="tab-overlay">
-            {/* Aparência */}
+            {/* Appearance */}
             <div className="settings-section">
                 <h3 className="section-label">Aparência</h3>
 
@@ -38,20 +29,15 @@ export default function TabOverlay({ settings, saveSettings }) {
                         <div className="form-desc">Transparência da janela overlay</div>
                     </div>
                     <div className="form-control">
-                        <input
-                            type="range"
-                            min="0.3" max="1" step="0.05"
+                        <input type="range" min="0.3" max="1" step="0.05"
                             value={overlay.opacity ?? 0.9}
-                            onChange={e => update('opacity', parseFloat(e.target.value))}
-                        />
+                            onChange={e => update('opacity', parseFloat(e.target.value))} />
                         <span className="range-value">{Math.round((overlay.opacity ?? 0.9) * 100)}%</span>
                     </div>
                 </div>
 
                 <div className="form-row">
-                    <div>
-                        <div className="form-label">Tamanho dos ícones</div>
-                    </div>
+                    <div><div className="form-label">Tamanho dos ícones</div></div>
                     <div className="form-control">
                         <select value={overlay.iconSize || 'medium'} onChange={e => update('iconSize', e.target.value)}>
                             <option value="small">Pequeno</option>
@@ -62,15 +48,10 @@ export default function TabOverlay({ settings, saveSettings }) {
                 </div>
 
                 <div className="form-row">
-                    <div>
-                        <div className="form-label">Mostrar nome das skills</div>
-                    </div>
+                    <div><div className="form-label">Mostrar nome das skills</div></div>
                     <div className="form-control">
-                        <input
-                            type="checkbox"
-                            checked={overlay.showSkillNames !== false}
-                            onChange={e => update('showSkillNames', e.target.checked)}
-                        />
+                        <input type="checkbox" checked={overlay.showSkillNames !== false}
+                            onChange={e => update('showSkillNames', e.target.checked)} />
                     </div>
                 </div>
 
@@ -82,22 +63,17 @@ export default function TabOverlay({ settings, saveSettings }) {
                     <div className="form-control">
                         <div className="slot-count-selector">
                             {[2, 3, 4, 5, 6].map(num => (
-                                <button
-                                    key={num}
+                                <button key={num}
                                     className={`slot-count-btn ${(overlay.nextSlotsCount || 4) === num ? 'active' : ''}`}
                                     onClick={() => update('nextSlotsCount', num)}
-                                >
-                                    {num}
-                                </button>
+                                >{num}</button>
                             ))}
                         </div>
                     </div>
                 </div>
 
                 <div className="form-row">
-                    <div>
-                        <div className="form-label">Velocidade do pulso</div>
-                    </div>
+                    <div><div className="form-label">Velocidade do pulso</div></div>
                     <div className="form-control">
                         <select value={overlay.pulseSpeed || 'normal'} onChange={e => update('pulseSpeed', e.target.value)}>
                             <option value="slow">Lento</option>
@@ -108,7 +84,7 @@ export default function TabOverlay({ settings, saveSettings }) {
                 </div>
             </div>
 
-            {/* Comportamento */}
+            {/* Behavior */}
             <div className="settings-section">
                 <h3 className="section-label">Comportamento</h3>
 
@@ -118,54 +94,36 @@ export default function TabOverlay({ settings, saveSettings }) {
                         <div className="form-desc">Efeito visual quando a tecla errada é pressionada</div>
                     </div>
                     <div className="form-control">
-                        <input
-                            type="checkbox"
-                            checked={overlay.flashOnError === true}
-                            onChange={e => update('flashOnError', e.target.checked)}
-                        />
+                        <input type="checkbox" checked={overlay.flashOnError === true}
+                            onChange={e => update('flashOnError', e.target.checked)} />
                     </div>
                 </div>
 
                 <div className="form-row">
-                    <div>
-                        <div className="form-label">Som ao errar tecla</div>
-                    </div>
+                    <div><div className="form-label">Som ao errar tecla</div></div>
                     <div className="form-control">
-                        <input
-                            type="checkbox"
-                            checked={sounds.onError !== false}
-                            onChange={e => updateSound('onError', e.target.checked)}
-                        />
+                        <input type="checkbox" checked={sounds.onError !== false}
+                            onChange={e => updateSound('onError', e.target.checked)} />
                     </div>
                 </div>
 
                 {sounds.onError && (
                     <div className="form-row">
-                        <div>
-                            <div className="form-label">Volume do erro</div>
-                        </div>
+                        <div><div className="form-label">Volume do erro</div></div>
                         <div className="form-control">
-                            <input
-                                type="range"
-                                min="0" max="1" step="0.1"
+                            <input type="range" min="0" max="1" step="0.1"
                                 value={sounds.onError_volume ?? 0.5}
-                                onChange={e => updateSound('onError_volume', parseFloat(e.target.value))}
-                            />
+                                onChange={e => updateSound('onError_volume', parseFloat(e.target.value))} />
                             <span className="range-value">{Math.round((sounds.onError_volume ?? 0.5) * 100)}%</span>
                         </div>
                     </div>
                 )}
 
                 <div className="form-row">
-                    <div>
-                        <div className="form-label">Som ao completar fase</div>
-                    </div>
+                    <div><div className="form-label">Som ao completar fase</div></div>
                     <div className="form-control">
-                        <input
-                            type="checkbox"
-                            checked={sounds.onPhaseComplete !== false}
-                            onChange={e => updateSound('onPhaseComplete', e.target.checked)}
-                        />
+                        <input type="checkbox" checked={sounds.onPhaseComplete !== false}
+                            onChange={e => updateSound('onPhaseComplete', e.target.checked)} />
                     </div>
                 </div>
 
@@ -175,18 +133,15 @@ export default function TabOverlay({ settings, saveSettings }) {
                         <div className="form-desc">Tempo antes do alerta sumir (segundos)</div>
                     </div>
                     <div className="form-control">
-                        <input
-                            type="range"
-                            min="2" max="8" step="1"
+                        <input type="range" min="2" max="8" step="1"
                             value={(overlay.alertDuration || 4000) / 1000}
-                            onChange={e => update('alertDuration', parseInt(e.target.value) * 1000)}
-                        />
+                            onChange={e => update('alertDuration', parseInt(e.target.value) * 1000)} />
                         <span className="range-value">{(overlay.alertDuration || 4000) / 1000}s</span>
                     </div>
                 </div>
             </div>
 
-            {/* Triggers de mecânica */}
+            {/* Future */}
             <div className="settings-section">
                 <h3 className="section-label">Triggers de Mecânica (OCR — em breve)</h3>
                 <div className="form-desc" style={{ padding: '12px', color: 'var(--text-muted)' }}>

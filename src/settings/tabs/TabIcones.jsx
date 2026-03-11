@@ -5,22 +5,16 @@ const api = window.electronAPI;
 export default function TabIcones({ abilities }) {
     const [iconStatus, setIconStatus] = useState({ withIcon: [], withoutIcon: [], total: 0, iconDir: '' });
 
-    const loadStatus = async () => {
-        const status = await api.getAllIconStatus();
-        setIconStatus(status);
-    };
+    const loadStatus = async () => setIconStatus(await api.getAllIconStatus());
 
     useEffect(() => { loadStatus(); }, []);
 
-    const chooseIcon = async (abilityId) => {
-        const result = await api.chooseIcon(abilityId);
-        if (result) {
-            await loadStatus(); // Refresh
-        }
+    const chooseIcon = async (id) => {
+        if (await api.chooseIcon(id)) await loadStatus();
     };
 
-    const removeIcon = async (abilityId) => {
-        await api.removeIcon(abilityId);
+    const removeIcon = async (id) => {
+        await api.removeIcon(id);
         await loadStatus();
     };
 
@@ -28,22 +22,16 @@ export default function TabIcones({ abilities }) {
 
     return (
         <div className="tab-icones">
-            {/* Seção 1 — Resumo */}
             <div className="icon-summary card">
-                <div className="icon-summary-line">
-                    📁 Pasta: <code>{iconStatus.iconDir}</code>
-                </div>
+                <div className="icon-summary-line">📁 Pasta: <code>{iconStatus.iconDir}</code></div>
                 <div className="icon-summary-line">
                     ✓ <strong>{iconStatus.withIcon.length}</strong> skills com ícone
                     {' | '}
                     ○ <strong>{iconStatus.withoutIcon.length}</strong> skills sem ícone
                 </div>
-                <button className="btn-small btn-ghost" onClick={() => api.openIconsFolder()}>
-                    📂 Abrir pasta
-                </button>
+                <button className="btn-small btn-ghost" onClick={() => api.openIconsFolder()}>📂 Abrir pasta</button>
             </div>
 
-            {/* Seção 2 — Skills sem ícone */}
             <div className="icon-section">
                 <h3 className="section-label">Skills sem ícone ({iconStatus.withoutIcon.length})</h3>
                 <div className="icon-missing-list">
@@ -51,25 +39,17 @@ export default function TabIcones({ abilities }) {
                         const ab = getAbility(id);
                         return (
                             <div key={id} className="icon-missing-row">
-                                <div
-                                    className="icon-placeholder-small"
-                                    style={{ background: `var(--${ab.style}-dim)` }}
-                                >
-                                    <span style={{ color: `var(--${ab.style})` }}>
-                                        {ab.name?.substring(0, 2).toUpperCase()}
-                                    </span>
+                                <div className="icon-placeholder-small" style={{ background: `var(--${ab.style}-dim)` }}>
+                                    <span style={{ color: `var(--${ab.style})` }}>{ab.name?.substring(0, 2).toUpperCase()}</span>
                                 </div>
                                 <span className="icon-missing-name">{ab.name}</span>
-                                <button className="btn-small btn-ghost" onClick={() => chooseIcon(id)}>
-                                    📁 Escolher
-                                </button>
+                                <button className="btn-small btn-ghost" onClick={() => chooseIcon(id)}>📁 Escolher</button>
                             </div>
                         );
                     })}
                 </div>
             </div>
 
-            {/* Seção 3 — Skills com ícone */}
             <div className="icon-section">
                 <h3 className="section-label">Skills com ícone ({iconStatus.withIcon.length})</h3>
                 <div className="icon-grid">
@@ -77,11 +57,8 @@ export default function TabIcones({ abilities }) {
                         const ab = getAbility(id);
                         return (
                             <IconCard
-                                key={id}
-                                abilityId={id}
-                                abilityName={ab.name}
-                                onReplace={() => chooseIcon(id)}
-                                onRemove={() => removeIcon(id)}
+                                key={id} abilityId={id} abilityName={ab.name}
+                                onReplace={() => chooseIcon(id)} onRemove={() => removeIcon(id)}
                             />
                         );
                     })}
@@ -100,17 +77,9 @@ function IconCard({ abilityId, abilityName, onReplace, onRemove }) {
     }, [abilityId]);
 
     return (
-        <div
-            className="icon-card"
-            onMouseEnter={() => setHover(true)}
-            onMouseLeave={() => setHover(false)}
-        >
+        <div className="icon-card" onMouseEnter={() => setHover(true)} onMouseLeave={() => setHover(false)}>
             <div className="icon-card-img">
-                {iconUrl ? (
-                    <img src={iconUrl} alt={abilityName} />
-                ) : (
-                    <div className="icon-card-placeholder">?</div>
-                )}
+                {iconUrl ? <img src={iconUrl} alt={abilityName} /> : <div className="icon-card-placeholder">?</div>}
                 {hover && (
                     <div className="icon-card-overlay">
                         <button onClick={onReplace} title="Trocar">🔄</button>

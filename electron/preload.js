@@ -1,16 +1,15 @@
 const { contextBridge, ipcRenderer } = require('electron');
 
 contextBridge.exposeInMainWorld('electronAPI', {
-    // Janelas
+    // Window controls
     closeOverlay: () => ipcRenderer.send('close-overlay'),
     minimizeOverlay: () => ipcRenderer.send('minimize-overlay'),
     openSettings: () => ipcRenderer.send('open-settings'),
     closeSettings: () => ipcRenderer.send('close-settings'),
     setOpacity: (val) => ipcRenderer.send('set-opacity', val),
-    setWindowSize: (w, h) => ipcRenderer.send('set-window-size', w, h),
     setIgnoreMouseEvents: (ignore) => ipcRenderer.send('set-ignore-mouse-events', ignore),
 
-    // Dados
+    // Data
     loadAbilities: () => ipcRenderer.invoke('load-abilities'),
     saveAbilities: (data) => ipcRenderer.invoke('save-abilities', data),
     loadRotations: () => ipcRenderer.invoke('load-rotations'),
@@ -18,8 +17,9 @@ contextBridge.exposeInMainWorld('electronAPI', {
     deleteRotation: (name) => ipcRenderer.invoke('delete-rotation', name),
     loadSettings: () => ipcRenderer.invoke('load-settings'),
     saveSettings: (data) => ipcRenderer.invoke('save-settings', data),
+    useRotationInOverlay: (rotationId) => ipcRenderer.send('use-rotation-in-overlay', rotationId),
 
-    // Ícones
+    // Icons
     chooseIcon: (abilityId) => ipcRenderer.invoke('choose-icon', abilityId),
     removeIcon: (abilityId) => ipcRenderer.invoke('remove-icon', abilityId),
     openIconsFolder: () => ipcRenderer.send('open-icons-folder'),
@@ -36,7 +36,7 @@ contextBridge.exposeInMainWorld('electronAPI', {
     // PVME
     fetchPVME: () => ipcRenderer.invoke('fetch-pvme-github'),
 
-    // Eventos → React (com cleanup)
+    // Events (with cleanup)
     onKeyPressed: (fn) => {
         const handler = (_, data) => fn(data);
         ipcRenderer.on('key-pressed', handler);
@@ -56,5 +56,10 @@ contextBridge.exposeInMainWorld('electronAPI', {
         const handler = (_, data) => fn(data);
         ipcRenderer.on('rotations-changed', handler);
         return () => ipcRenderer.removeListener('rotations-changed', handler);
+    },
+    onRotationSelected: (fn) => {
+        const handler = (_, data) => fn(data);
+        ipcRenderer.on('rotation-selected', handler);
+        return () => ipcRenderer.removeListener('rotation-selected', handler);
     },
 });
